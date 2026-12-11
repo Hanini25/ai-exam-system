@@ -1,0 +1,14 @@
+node_modules/
+venv/
+__pycache__/
+.pytest_cache/
+*.db
+.env
+backend/storage/
+frontend/dist/
+*.log
+.DS_Store
+tools/
+app.log
+tunnel.log
+backend/.server_started*

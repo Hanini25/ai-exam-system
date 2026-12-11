@@ -1,0 +1,135 @@
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import api, { errMsg } from "../api/client";
+import { useAuth } from "../context/AuthContext";
+import { Spinner } from "./ui";
+
+/** Module 20: chatbot with voice search (Web Speech API, Indian English). */
+export default function Chatbot() {
+  const { user } = useAuth();
+  const nav = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [msgs, setMsgs] = useState([
+    { from: "bot", text: user.role === "student"
+      ? "Hi! Ask me about syllabus topics or released previous papers, e.g. \"previous papers for unit 3\"."
+      : "Hi! Search in plain English, e.g. \"hard long questions from unit 3 on dictionaries\" or \"syllabus topics of unit 4\"." },
+  ]);
+  const recRef = useRef(null);
+  const bodyRef = useRef(null);
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  useEffect(() => {
+    bodyRef.current?.scrollTo(0, bodyRef.current.scrollHeight);
+  }, [msgs, busy]);
+
+  // The phone's back button / swipe closes the assistant instead of leaving the page.
+  useEffect(() => {
+    if (!open) return;
+    window.history.pushState({ ...window.history.state, chat: true }, "");
+    const onPop = () => setOpen(false);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [open]);
+
+  function closeChat() {
+    recRef.current?.stop();
+    if (window.history.state?.chat) window.history.back(); // pops our entry -> onPop closes
+    else setOpen(false);
+  }
+
+  async function send(message) {
+    const m = (message ?? text).trim();
+    if (!m) return;
+    setText("");
+    setMsgs((x) => [...x, { from: "user", text: m }]);
+    setBusy(true);
+    try {
+      const r = await api.post("/chat", { message: m, summarise: true });
+      setMsgs((x) => [...x, { from: "bot", text: r.data.summary || `${r.data.results.length} result(s)`,
+        results: r.data.results, filters: r.data.filters }]);
+    } catch (e) {
+      setMsgs((x) => [...x, { from: "bot", text: errMsg(e) }]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggleMic() {
+    if (!SpeechRec) return;
+    if (listening) {
+      recRef.current?.stop();
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = "en-IN";
+    rec.interimResults = true;
+    rec.onresult = (e) => {
+      const said = Array.from(e.results).map((r) => r[0].transcript).join(" ");
+      setText(said);
+      if (e.results[e.results.length - 1].isFinal) send(said);
+    };
+    rec.onend = () => setListening(false);
+    rec.onerror = () => setListening(false);
+    recRef.current = rec;
+    setListening(true);
+    rec.start();
+  }
+
+  function openCard(c) {
+    const to = c.paper_id ? `/papers/${c.paper_id}` : c.question_id ? `/questions?open=${c.question_id}` : null;
+    if (!to) return;
+    setOpen(false);
+    nav(to, { replace: !!window.history.state?.chat });
+  }
+
+  return (
+    <>
+      {!open && (
+        <button className="chat-fab" title="Smart search assistant" onClick={() => setOpen(true)}>✦</button>
+      )}
+      {open && <div className="chat-backdrop" onClick={closeChat} />}
+      {open && (
+        <div className="chat-panel">
+          <div className="chat-head">
+            <div>
+              <div className="bold">Smart Search Assistant</div>
+              <div className="small muted">Searches only data you are allowed to see</div>
+            </div>
+            <button className="chat-close" onClick={closeChat} aria-label="Close assistant">✕ Close</button>
+          </div>
+          <div className="chat-body" ref={bodyRef}>
+            {msgs.map((m, i) => (
+              <div key={i} className={`msg ${m.from === "user" ? "msg-user" : "msg-bot"}`}>
+                <div>{m.text}</div>
+                {m.results?.slice(0, 12).map((c, j) => (
+                  <div key={j} className="result-card" style={{ cursor: c.paper_id || c.question_id ? "pointer" : "default" }}
+                    onClick={() => openCard(c)}>
+                    <div style={{ display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                      {c.title}
+                    </div>
+                    <div className="rc-sub">{c.subtitle}</div>
+                  </div>
+                ))}
+                {m.results?.length > 12 && <div className="small muted mt-s">+ {m.results.length - 12} more</div>}
+              </div>
+            ))}
+            {busy && <div className="msg msg-bot"><Spinner /> Searching…</div>}
+          </div>
+          <div className="chat-input">
+            {SpeechRec && (
+              <button className={`btn icon-btn mic ${listening ? "on" : ""}`} title="Voice search" onClick={toggleMic}>
+                🎤
+              </button>
+            )}
+            <input className="input" placeholder={listening ? "Listening…" : "Type your question…"} value={text}
+              onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} />
+            <button className="btn btn-primary" onClick={() => send()} disabled={busy}>Send</button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

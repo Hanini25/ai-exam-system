@@ -1,0 +1,19 @@
+PYTHON PROGRAMMING (Sample syllabus for testing "AI: extract units")
+
+UNIT I - Introduction to Python
+History and features of Python, Python interpreter and IDLE, Variables and keywords, Data types, Operators and expressions, Input and output functions, Comments and indentation.
+
+UNIT II - Control Structures and Functions
+if, if-else and elif statements, while and for loops, break, continue and pass, Defining functions, Arguments and return values, Recursion, Lambda functions, Scope of variables.
+
+UNIT III - Data Structures
+Lists and list methods, Tuples, Dictionaries and dictionary methods, Sets and set operations, Strings and string methods, List comprehension.
+
+UNIT IV - Object Oriented Programming
+Classes and objects, Constructors, Instance and class variables, Inheritance and its types, Method overriding, Polymorphism, Encapsulation and data hiding.
+
+UNIT V - Files, Exceptions and Modules
+Opening and closing files, Reading and writing files, File modes, Exception handling with try except else finally, User defined exceptions, Modules and packages, Standard library modules.
+
+TEXT BOOKS
+1. Reema Thareja, Python Programming, Oxford University Press.

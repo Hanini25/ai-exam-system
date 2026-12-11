@@ -1,0 +1,15 @@
+**/node_modules
+**/venv
+**/__pycache__
+**/.pytest_cache
+**/*.db
+**/.env
+backend/storage
+frontend/dist
+*.log
+*.command
+*.bat
+tools/
+app.log
+tunnel.log
+backend/.server_started*
