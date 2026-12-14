@@ -5,7 +5,7 @@ the server, not only by hiding buttons in the browser.
 """
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.orm import Session
+from ..odm import Session
 
 from ..database import get_db
 from ..models import Subject, User

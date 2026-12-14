@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import random
 
-from sqlalchemy.orm import Session
+from ..odm import Session
 
 from ..models import PaperQuestion, PracticePaper, Question, QuestionPaper, Subject
 from ..utils.time import iso
@@ -40,9 +40,8 @@ def _unit_plan(unit_nos: list[int], n: int) -> list[int]:
 
 
 def _protected_ids(db: Session) -> set[int]:
-    return {qid for (qid,) in db.query(PaperQuestion.question_id)
-            .join(QuestionPaper, QuestionPaper.id == PaperQuestion.paper_id)
-            .filter(QuestionPaper.released.is_(False))}
+    from ..utils.queries import unreleased_question_ids
+    return unreleased_question_ids(db)
 
 
 def _from_bank(db: Session, subject: Subject, unit_nos: list[int], sections: list[dict],

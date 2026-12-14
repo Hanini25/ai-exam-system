@@ -1,7 +1,7 @@
 """Module 9: Secure examination document management + audit log viewer."""
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy.orm import Session
+from ..odm import Session
 
 from ..auth.deps import STAFF, ensure_subject_access, require_role
 from ..database import get_db
@@ -104,7 +104,7 @@ def audit_logs(action: str | None = None, user_id: int | None = None, entity: st
 
 @router.get("/audit-logs/actions")
 def audit_actions(db: Session = Depends(get_db), _: User = Depends(require_role("admin"))):
-    return sorted({a for (a,) in db.query(AuditLog.action).distinct()})
+    return sorted(a for a in db.query(AuditLog).distinct("action") if a)
 
 
 @router.get("/papers-for-subject/{subject_id}")

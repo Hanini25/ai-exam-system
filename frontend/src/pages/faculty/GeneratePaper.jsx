@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import api, { errMsg } from "../../api/client";
 import SubjectSelect, { useSelectedSubject } from "../../components/SubjectSelect";
 import { AI_NOTE, Btn, Field, PageHeader, TypeLabel, useToast } from "../../components/ui";
+import Icon from "../../components/Icon";
 
 /** Module 4 + 17: AI-based question paper generation (single or multi-set). */
 export default function GeneratePaper() {
@@ -138,9 +139,9 @@ export default function GeneratePaper() {
               </>
             ) : <div className="empty">Ask the admin to create an exam blueprint.</div>}
           </div>
-          <div className="ai-note">✦ {AI_NOTE} New AI questions are saved as <b>drafts</b>; approve them before submitting the paper.</div>
+          <div className="ai-note"><Icon n="ai" /> {AI_NOTE} New AI questions are saved as <b>drafts</b>; approve them before submitting the paper.</div>
           <Btn className="btn-ai" style={{ height: 44 }} busy={busy} disabled={!template || !form.unit_ids.length} onClick={generate}>
-            {busy ? "Generating… (AI may take up to a minute)" : "✦ Generate draft paper"}
+            {busy ? "Generating… (AI may take up to a minute)" : <><Icon n="ai" /> Generate draft paper</>}
           </Btn>
         </div>
       </div>

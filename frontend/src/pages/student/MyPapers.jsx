@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../../api/client";
 import { Btn, Empty, ErrorBox, Loading, PageHeader, fmtDate, useAction, useFetch } from "../../components/ui";
+import Icon from "../../components/Icon";
 
 /** Question papers published (released) by faculty after the exam: view/download the PDF or
  *  write it again as a practice paper with AI marking and model answers. */
@@ -45,8 +46,8 @@ export default function MyPapers() {
                 </div>
                 <div className="small muted mt-s">Published {fmtDate(p.approved_at, false)}</div>
                 <div className="row mt">
-                  <Btn className="btn-sm" busy={busy === `pdf${p.id}`} onClick={() => openPdf(p)}>📄 View PDF</Btn>
-                  <Btn className="btn-sm btn-primary" busy={busy === `pr${p.id}`} onClick={() => practise(p)}>✍️ Write as practice</Btn>
+                  <Btn className="btn-sm" busy={busy === `pdf${p.id}`} onClick={() => openPdf(p)}><Icon n="pdf" /> View PDF</Btn>
+                  <Btn className="btn-sm btn-primary" busy={busy === `pr${p.id}`} onClick={() => practise(p)}><Icon n="edit" /> Write as practice</Btn>
                 </div>
               </div>
             ))}

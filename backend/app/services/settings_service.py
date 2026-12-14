@@ -1,5 +1,5 @@
 """Admin-configurable settings with sensible defaults (nothing is hard-coded in logic)."""
-from sqlalchemy.orm import Session
+from ..odm import Session
 
 from ..models import Setting
 

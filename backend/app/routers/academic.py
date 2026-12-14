@@ -1,8 +1,8 @@
 """Module 2: Institutional academic configuration (+ units/topics, COs, POs, CO-PO matrix,
 exam templates and admin settings)."""
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from ..odm import IntegrityError
+from ..odm import Session
 
 from ..auth.deps import STAFF, ensure_subject_access, get_current_user, require_role
 from ..database import get_db

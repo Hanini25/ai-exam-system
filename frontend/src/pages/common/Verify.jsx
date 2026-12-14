@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import api, { errMsg } from "../../api/client";
 import { fmtDate, Loading } from "../../components/ui";
+import Icon from "../../components/Icon";
 
 /** Module 19: public QR verification page (no login, never shows questions). */
 export default function Verify() {
@@ -22,8 +23,8 @@ export default function Verify() {
         {error && <div className="alert alert-danger">{error}</div>}
         {data && (
           <>
-            <div className="verify-icon" style={{ background: ok ? "#dcfce7" : "#fee2e2", color: ok ? "#15803d" : "#b91c1c" }}>
-              {ok ? "✓" : "!"}
+            <div className="verify-icon" style={{ background: ok ? "var(--success-soft)" : "var(--danger-soft)", color: ok ? "var(--success)" : "var(--danger)" }}>
+              <Icon n={ok ? "seal" : "warning"} weight="fill" />
             </div>
             <h2 className="center">{data.valid ? (data.intact ? "Authentic paper" : "Modified after approval") : "Not verified"}</h2>
             <p className="center muted mt-s">{data.message}</p>

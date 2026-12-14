@@ -4,8 +4,7 @@ from collections import Counter
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import func
-from sqlalchemy.orm import Session
+from ..odm import Session
 
 from ..auth.deps import ensure_subject_access, get_current_user, require_role
 from ..database import get_db
@@ -146,9 +145,10 @@ def performance(test_id: int | None = None, subject_id: int | None = None, db: S
 @router.get("/analytics/my-performance")
 def my_performance(db: Session = Depends(get_db), user: User = Depends(require_role("student"))):
     """A student sees only their own data (results released by faculty)."""
-    attempts = (db.query(TestAttempt).join(Test, Test.id == TestAttempt.test_id)
+    released = db.query(Test).filter(Test.results_released.is_(True)).ids()
+    attempts = (db.query(TestAttempt)
                 .filter(TestAttempt.student_id == user.id, TestAttempt.submitted_at.isnot(None),
-                        Test.results_released.is_(True)).all())
+                        TestAttempt.test_id.in_(released)).all())
     questions, scores = [], {user.id: {}}
     for a in attempts:
         for ans in a.answers:
@@ -166,6 +166,7 @@ def my_performance(db: Session = Depends(get_db), user: User = Depends(require_r
     me = res["students"][0] if res["students"] else None
     return {"overall_percent": me["percent"] if me else None, "unit_wise": res["unit_wise"],
             "co_wise": res["co_wise"], "weak_topics": res["weak_topics"][:10],
+            "target_percent": settings_service.get_float(db, "co_target_percent"),
             "tests": [{"title": a.test.title, "total": a.total_marks,
                        "max": sum(x.question.marks for x in a.answers), "status": a.status} for a in attempts]}
 
@@ -180,15 +181,15 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(get_current_us
     subject_ids = [s.id for s in subj_q] or [0]
 
     def paper_status_counts(only_mine=False):
-        q = db.query(QuestionPaper.status, func.count()).filter(QuestionPaper.subject_id.in_(subject_ids))
+        q = db.query(QuestionPaper).filter(QuestionPaper.subject_id.in_(subject_ids))
         if only_mine:
             q = q.filter(QuestionPaper.created_by == user.id)
-        counts = dict(q.group_by(QuestionPaper.status).all())
+        counts = q.count_by("status")
         return [{"status": s, "count": counts.get(s, 0)} for s in ("draft", "under_review", "approved", "rejected")]
 
     def grouped(col):
         return [{"label": k or "Unknown", "count": v} for k, v in
-                db.query(col, func.count()).filter(Question.subject_id.in_(subject_ids)).group_by(col).all()]
+                db.query(Question).filter(Question.subject_id.in_(subject_ids)).count_by(col.name).items()]
 
     if user.role == "student":
         tests = []
@@ -209,10 +210,13 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(get_current_us
                               "by_type": grouped(Question.type), "by_source": grouped(Question.source),
                               "drafts": db.query(Question).filter(Question.subject_id.in_(subject_ids),
                                                                   Question.status == "draft").count()}}
-    unit_counts = (db.query(Subject.code, Question.unit_id, func.count())
-                   .join(Question, Question.subject_id == Subject.id)
-                   .filter(Subject.id.in_(subject_ids)).group_by(Subject.code, Question.unit_id).all())
     from ..models import Unit
+    codes = {s.id: s.code for s in subj_q}
+    pipeline = [{"$match": {"subject_id": {"$in": subject_ids}}},
+                {"$group": {"_id": {"s": "$subject_id", "u": "$unit_id"}, "n": {"$sum": 1}}},
+                {"$sort": {"_id.s": 1, "_id.u": 1}}]
+    unit_counts = [(codes.get(r["_id"]["s"], "?"), r["_id"].get("u"), r["n"])
+                   for r in Question.collection().aggregate(pipeline)]
     units = {u.id: u.unit_no for u in db.query(Unit).filter(Unit.subject_id.in_(subject_ids))}
     data["question_bank"]["by_unit"] = [{"label": f"{code} U{units.get(uid, '?')}", "count": n}
                                         for code, uid, n in unit_counts]
@@ -222,8 +226,9 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(get_current_us
     data["pending_reviews"] = [{"id": p.id, "exam_name": p.exam_name, "set_label": p.set_label,
                                 "subject_code": p.subject.code, "created_by": p.creator.name if p.creator else None,
                                 "created_at": iso(p.created_at)} for p in pending_reviews[:10]]
-    pending_eval = (db.query(TestAttempt).join(Test, Test.id == TestAttempt.test_id)
-                    .filter(Test.subject_id.in_(subject_ids), TestAttempt.status == "submitted").count())
+    subject_tests = db.query(Test).filter(Test.subject_id.in_(subject_ids)).ids()
+    pending_eval = db.query(TestAttempt).filter(TestAttempt.test_id.in_(subject_tests),
+                                                TestAttempt.status == "submitted").count()
     data["pending_evaluations"] = pending_eval
     data["upcoming_tests"] = [{"id": t.id, "title": t.title, "start_time": iso(t.start_time)}
                               for t in db.query(Test).filter(Test.subject_id.in_(subject_ids),
@@ -234,10 +239,10 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(get_current_us
     for s in subj_q:
         total_units += len(s.units)
     from ..models import PaperQuestion
-    for (uid,) in (db.query(Question.unit_id)
-                   .join(PaperQuestion, PaperQuestion.question_id == Question.id)
-                   .join(QuestionPaper, QuestionPaper.id == PaperQuestion.paper_id)
-                   .filter(QuestionPaper.status == "approved", Question.subject_id.in_(subject_ids)).distinct()):
+    approved_ids = db.query(QuestionPaper).filter(QuestionPaper.status == "approved",
+                                                  QuestionPaper.subject_id.in_(subject_ids)).ids()
+    used_qids = db.query(PaperQuestion).filter(PaperQuestion.paper_id.in_(approved_ids)).distinct("question_id")
+    for uid in db.query(Question).filter(Question.id.in_(used_qids)).distinct("unit_id"):
         if uid:
             covered.add(uid)
     data["syllabus_coverage"] = {"covered_units": len(covered), "total_units": total_units}
@@ -246,7 +251,7 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(get_current_us
         data["my_papers_by_status"] = paper_status_counts(only_mine=True)
     if user.role == "admin":
         data["users_by_role"] = [{"label": r, "count": n} for r, n in
-                                 db.query(User.role, func.count()).group_by(User.role).all()]
+                                 sorted(db.query(User).count_by("role").items(), key=lambda x: str(x[0]))]
         data["subjects"] = len(subject_ids)
         since = utcnow() - timedelta(days=13)
         per_day = Counter(a.timestamp.date().isoformat() for a in

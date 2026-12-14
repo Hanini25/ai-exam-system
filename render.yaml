@@ -7,8 +7,12 @@ services:
     region: singapore
     healthCheckPath: /api/health
     envVars:
-      - key: DATABASE_URL        # paste the Neon connection string
+      - key: MONGODB_URI         # paste the MongoDB Atlas connection string (mongodb+srv://...)
         sync: false
+      - key: MONGODB_DB
+        value: ai_exam_system
+      - key: OLLAMA_FALLBACK     # no local Ollama on Render
+        value: "false"
       - key: GEMINI_API_KEY      # paste your Google AI Studio key
         sync: false
       - key: JWT_SECRET

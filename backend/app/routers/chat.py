@@ -6,8 +6,8 @@ results. Unauthorised data is never sent to the AI. Voice input is handled in th
 (Web Speech API) and arrives here as text.
 """
 from fastapi import APIRouter, Depends
-from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from ..odm import or_
+from ..odm import Session
 
 from ..auth.deps import get_current_user
 from ..database import get_db
@@ -46,12 +46,16 @@ def chat(data: ChatIn, db: Session = Depends(get_db), user: User = Depends(get_c
 
     cards: list[dict] = []
     if intent == "syllabus":
-        q = (db.query(Topic, Unit, Subject).join(Unit, Unit.id == Topic.unit_id)
-             .join(Subject, Subject.id == Unit.subject_id).filter(Subject.id.in_(subject_ids)))
+        subj_by_id = {s.id: s for s in subjects}
+        uq = db.query(Unit).filter(Unit.subject_id.in_(subject_ids))
         if f.unit_no:
-            q = q.filter(Unit.unit_no == f.unit_no)
+            uq = uq.filter(Unit.unit_no == f.unit_no)
+        units = {u.id: u for u in uq}
+        q = db.query(Topic).filter(Topic.unit_id.in_(list(units) or [0]))
         q = _keyword_filter(q, Topic.title, f.topic or f.keyword)
-        for t, u, s in q.limit(30):
+        for t in q.limit(30):
+            u = units[t.unit_id]
+            s = subj_by_id.get(u.subject_id) or db.get(Subject, u.subject_id)
             cards.append({"kind": "topic", "title": t.title, "subtitle": f"{s.code} · Unit {u.unit_no}: {u.title}"})
 
     elif intent == "papers":
@@ -91,10 +95,11 @@ def chat(data: ChatIn, db: Session = Depends(get_db), user: User = Depends(get_c
     else:  # question bank (staff only)
         q = db.query(Question).filter(Question.subject_id.in_(subject_ids))
         if f.unit_no:
-            q = q.join(Unit, Unit.id == Question.unit_id).filter(Unit.unit_no == f.unit_no)
+            q = q.filter(Question.unit_id.in_(db.query(Unit).filter(Unit.subject_id.in_(subject_ids),
+                                                                    Unit.unit_no == f.unit_no).ids()))
         if f.co_code:
-            q = q.join(CourseOutcome, CourseOutcome.id == Question.co_id).filter(
-                CourseOutcome.co_code == f.co_code.upper())
+            q = q.filter(Question.co_id.in_(db.query(CourseOutcome).filter(
+                CourseOutcome.subject_id.in_(subject_ids), CourseOutcome.co_code == f.co_code.upper()).ids()))
         if f.difficulty:
             q = q.filter(Question.difficulty == f.difficulty)
         if f.bloom_level:

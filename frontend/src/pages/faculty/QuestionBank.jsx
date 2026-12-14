@@ -6,6 +6,7 @@ import SubjectSelect, { useSelectedSubject } from "../../components/SubjectSelec
 import { Btn, Empty, Loading, Modal, PageHeader, Pagination, QuestionMeta, QuestionText, useAction, useConfirm, useFetch,
   useToast } from "../../components/ui";
 import { useAuth } from "../../context/AuthContext";
+import Icon from "../../components/Icon";
 
 /** Module 3: question bank with filters, search, bulk approve, duplicate scan and CSV/Excel import. */
 export default function QuestionBank() {
@@ -53,8 +54,8 @@ export default function QuestionBank() {
       <PageHeader title="Question bank" sub="Subject-wise reusable questions with CO, Bloom's level, difficulty and answer keys">
         <SubjectSelect subjects={subjects} value={subjectId} onChange={(id) => { setSubjectId(id); setPage(1); setSelected([]); }} />
         {canEdit && <>
-          <button className="btn" onClick={() => setDupOpen(true)}>🔍 Duplicate scan</button>
-          <button className="btn" onClick={() => setImportOpen(true)}>⇪ Import</button>
+          <button className="btn" onClick={() => setDupOpen(true)}><Icon n="search" /> Duplicate scan</button>
+          <button className="btn" onClick={() => setImportOpen(true)}><Icon n="upload" /> Import</button>
           <button className="btn btn-primary" onClick={() => setEditor("new")} disabled={!subject}>+ New question</button>
         </>}
       </PageHeader>
@@ -151,7 +152,7 @@ function ImportModal({ subject, onClose, onDone }) {
       footer={<><button className="btn" onClick={onClose}>Close</button><Btn className="btn-primary" busy={busy === "up"} disabled={!file} onClick={upload}>Import</Btn></>}>
       <div className="stack">
         <p>Upload a CSV or Excel (.xlsx) file. Imported questions are saved as <b>drafts</b> for review.</p>
-        <a href={`data:text/csv;charset=utf-8,${encodeURIComponent(template)}`} download="question_import_template.csv">⇩ Download CSV template</a>
+        <a href={`data:text/csv;charset=utf-8,${encodeURIComponent(template)}`} download="question_import_template.csv"><Icon n="download" /> Download CSV template</a>
         <div className="small muted">MCQ options are separated with <code>|</code>; correct_option is a letter (a–d) or index (0–3).</div>
         <input type="file" accept=".csv,.xlsx" onChange={(e) => setFile(e.target.files[0])} />
         {result && (

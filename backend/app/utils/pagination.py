@@ -1,5 +1,5 @@
 """Simple page/size pagination helper."""
-from sqlalchemy.orm import Query
+from ..odm import Query
 
 
 def paginate(query: Query, page: int, size: int, serialise) -> dict:

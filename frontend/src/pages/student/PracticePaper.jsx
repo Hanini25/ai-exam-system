@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import api, { errMsg } from "../../api/client";
 import { Btn, ErrorBox, Loading, useConfirm, useToast } from "../../components/ui";
+import Icon from "../../components/Icon";
 
 const TYPE = { mcq: "MCQ", short: "Short answer", long: "Long answer", fill: "Fill in the blank" };
 const pct = (a, b) => (b ? Math.round((100 * a) / b) : 0);
@@ -26,7 +27,7 @@ function Header({ p, right }) {
     <div className="card card-pad mb practice-head">
       <div className="row between">
         <div>
-          <div className="muted small">Practice paper · {p.source === "AI" ? "✨ made by AI for you" : p.source === "Previous paper" ? "📄 previous question paper" : p.source === "Question bank" ? "📚 from the question bank (AI was busy)" : "📖 syllabus topic questions (AI was busy – offline mode)"}</div>
+          <div className="muted small">Practice paper · {p.source === "AI" ? "made by AI for you" : p.source === "Previous paper" ? "previous question paper" : p.source === "Question bank" ? "from the question bank (AI was busy)" : "syllabus topic questions (AI was busy – offline mode)"}</div>
           <h2 style={{ margin: "4px 0" }}>{p.subject.name} <span className="muted" style={{ fontWeight: 500 }}>({p.subject.code})</span></h2>
           <div className="row small" style={{ gap: 8 }}>
             <span className="badge">Max marks: {p.total_marks}</span>
@@ -84,6 +85,7 @@ function Attempt({ p, onDone }) {
       onDone(r.data);
       window.scrollTo({ top: 0, behavior: "smooth" });
       toast.success("Checked! See your marks and feedback below.");
+      if (r.data.new_badges?.length) toast.success(`New badge${r.data.new_badges.length > 1 ? "s" : ""} earned! See “Progress & badges”.`);
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
@@ -130,8 +132,8 @@ function Attempt({ p, onDone }) {
                     value={a.answer_text || ""} onChange={(e) => set(q.no, { answer_text: e.target.value })} />
                 )}
                 {q.hint && (hints[q.no]
-                  ? <div className="alert alert-info mt-s small">💡 {q.hint}</div>
-                  : <button className="btn btn-sm btn-ghost mt-s" onClick={() => setHints({ ...hints, [q.no]: true })}>💡 Show hint</button>)}
+                  ? <div className="alert alert-info mt-s small"><Icon n="bulb" /> <span>{q.hint}</span></div>
+                  : <button className="btn btn-sm btn-ghost mt-s" onClick={() => setHints({ ...hints, [q.no]: true })}><Icon n="bulb" /> Show hint</button>)}
               </div>
             </div>
           );
@@ -149,7 +151,7 @@ function Result({ p }) {
   const nav = useNavigate();
   const score = p.score ?? 0;
   const percent = pct(score, p.total_marks);
-  const grade = percent >= 90 ? "Excellent! 🏆" : percent >= 75 ? "Very good 👏" : percent >= 50 ? "Good – keep going 💪" : "Needs more practice 📖";
+  const grade = percent >= 90 ? "Excellent!" : percent >= 75 ? "Very good" : percent >= 50 ? "Good – keep going" : "Needs more practice";
   const weak = (p.by_unit || []).filter((u) => u.unit_no && u.max && u.got / u.max < 0.5);
   const offline = p.questions.some((q) => q.result?.offline);
   return (
@@ -166,8 +168,8 @@ function Result({ p }) {
             <div className="muted">You scored {percent}%.{weak.length ? ` Revise Unit ${weak.map((u) => u.unit_no).join(", ")} again.` : " All units look good."}</div>
           </div>
           <div className="row">
-            <button className="btn" onClick={() => window.print()}>🖨 Print</button>
-            <Btn className="btn-primary" onClick={() => nav("/my/practice")}>✨ New practice paper</Btn>
+            <button className="btn" onClick={() => window.print()}><Icon n="printer" /> Print</button>
+            <Btn className="btn-primary" onClick={() => nav("/my/practice")}><Icon n="ai" /> New practice paper</Btn>
           </div>
         </div>
         {p.by_unit?.length > 0 && (
@@ -216,7 +218,7 @@ function Result({ p }) {
               {r.feedback && <div className={`alert mt-s ${full ? "alert-success" : "alert-info"}`}>{r.feedback}</div>}
               {q.model_answer && (
                 <details className="mt-s">
-                  <summary className="link">📘 Model answer</summary>
+                  <summary className="link"><Icon n="bookAnswer" /> Model answer</summary>
                   <div className="answer-box model mt-s">{q.model_answer}</div>
                 </details>
               )}

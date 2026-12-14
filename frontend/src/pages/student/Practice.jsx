@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import api from "../../api/client";
 import { sortSubjects } from "../../components/SubjectSelect";
 import { Btn, Empty, Field, PageHeader, Tabs, fmtDate, useAction, useConfirm, useFetch } from "../../components/ui";
+import Icon from "../../components/Icon";
 
 const MARKS = [10, 20, 25, 50, 75, 100];
 const PATTERN = {
@@ -34,9 +35,9 @@ export default function Practice() {
         </div>
       )}
       <Tabs value={tab} onChange={setTab} tabs={[
-        { key: "ai", label: "✨ AI practice paper" },
-        { key: "drill", label: "⚡ Quick MCQ drill" },
-        { key: "history", label: `📚 My practice papers${history.data?.length ? ` (${history.data.length})` : ""}` },
+        { key: "ai", label: "AI practice paper" },
+        { key: "drill", label: "Quick MCQ drill" },
+        { key: "history", label: `My practice papers${history.data?.length ? ` (${history.data.length})` : ""}` },
       ]} />
       {tab === "ai" && <AIPaperForm subjects={sorted} />}
       {tab === "drill" && <McqDrill subjects={sorted} />}
@@ -80,8 +81,8 @@ function AIPaperForm({ subjects }) {
 
       <Field label="Paper type">
         <div className="chip-row">
-          <button type="button" className={`chip ${f.style === "exam" ? "on" : ""}`} onClick={() => setF({ ...f, style: "exam" })}>📝 Full exam pattern</button>
-          <button type="button" className={`chip ${f.style === "mcq_only" ? "on" : ""}`} onClick={() => setF({ ...f, style: "mcq_only" })}>☑️ MCQ only</button>
+          <button type="button" className={`chip ${f.style === "exam" ? "on" : ""}`} onClick={() => setF({ ...f, style: "exam" })}><Icon n="review" /> Full exam pattern</button>
+          <button type="button" className={`chip ${f.style === "mcq_only" ? "on" : ""}`} onClick={() => setF({ ...f, style: "mcq_only" })}><Icon n="list" /> MCQ only</button>
         </div>
       </Field>
 
@@ -105,7 +106,7 @@ function AIPaperForm({ subjects }) {
 
       <div className="row mt">
         <Btn className="btn-primary" busy={busy === "make"} disabled={!f.subject_id} onClick={create}>
-          {busy === "make" ? "AI is preparing your paper…" : "✨ Generate my practice paper"}
+          {busy === "make" ? "AI is preparing your paper…" : <><Icon n="ai" /> Generate my practice paper</>}
         </Btn>
         <span className="muted small">Takes about 10–30 seconds. Answers are shown only after you submit.</span>
       </div>
@@ -140,7 +141,7 @@ function History({ h }) {
                 <td>{p.score != null ? <b>{p.score} / {p.total_marks}</b> : "—"}</td>
                 <td className="row" style={{ justifyContent: "flex-end" }}>
                   <Link className="btn btn-sm" to={`/my/practice/${p.id}`}>{p.status === "submitted" ? "View result" : "Continue"}</Link>
-                  <button className="btn btn-sm btn-ghost" onClick={() => del(p)} title="Delete">🗑</button>
+                  <button className="btn btn-sm btn-ghost" onClick={() => del(p)} title="Delete" aria-label="Delete practice paper"><Icon n="trash" /></button>
                 </td>
               </tr>
             ))}

@@ -1,7 +1,7 @@
 """Module 1: Authentication and role management."""
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from ..odm import or_
+from ..odm import Session
 
 from ..auth.deps import get_current_user, require_role
 from ..auth.security import create_access_token, hash_password, verify_password
@@ -18,6 +18,7 @@ router = APIRouter(prefix="/api", tags=["Auth & Users"])
 def user_dict(u: User) -> dict:
     return {"id": u.id, "name": u.name, "email": u.email, "role": u.role, "department_id": u.department_id,
             "department": u.department.name if u.department else None, "register_no": u.register_no,
+            "semester_id": u.semester_id, "semester": u.semester.name if u.semester else None,
             "is_active": u.is_active, "created_at": iso(u.created_at)}
 
 
@@ -86,7 +87,8 @@ def create_user(data: UserCreate, request: Request, admin: User = Depends(requir
     if db.query(User).filter(User.email == data.email.lower()).first():
         raise HTTPException(409, "A user with this email already exists")
     u = User(name=data.name, email=data.email.lower(), password_hash=hash_password(data.password),
-             role=data.role, department_id=data.department_id, register_no=data.register_no)
+             role=data.role, department_id=data.department_id, register_no=data.register_no,
+             semester_id=data.semester_id)
     db.add(u)
     db.commit()
     log_action(db, admin.id, "create_user", "user", u.id, {"email": u.email, "role": u.role}, request)

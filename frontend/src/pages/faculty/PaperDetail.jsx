@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { ColumnChart } from "../../components/charts";
 import api, { downloadFile, openPdf } from "../../api/client";
 import QuestionEditor from "../../components/QuestionEditor";
 import { AI_NOTE, Btn, Empty, ErrorBox, Field, fmtDate, Loading, Modal, PageHeader, QuestionMeta, QuestionText, StatusBadge,
   Tabs, useAction, useConfirm, useFetch } from "../../components/ui";
 import { useAuth } from "../../context/AuthContext";
+import Icon from "../../components/Icon";
 
 /** Paper workspace: Modules 4, 5, 6, 8, 16, 17, 18, 19. */
 export default function PaperDetail() {
@@ -42,14 +43,14 @@ export default function PaperDetail() {
       <PageHeader crumb={<><Link to="/papers">Question papers</Link> / {paper.subject_code}</>}
         title={<span className="row">{paper.exam_name} · Set {paper.set_label} <StatusBadge status={paper.status} /></span>}
         sub={`${paper.subject_code} – ${paper.subject_name} · ${paper.template_name} · ${paper.total_marks} marks · ${paper.duration_minutes} min · v${paper.version} · set by ${paper.created_by}`}>
-        <button className="btn" onClick={() => openPdf(`/papers/${paper.id}/preview`)}>👁 Preview PDF</button>
+        <button className="btn" onClick={() => openPdf(`/papers/${paper.id}/preview`)}><Icon n="eye" /> Preview PDF</button>
         {editable && <button className="btn btn-primary" onClick={() => setSubmitOpen(true)}>Submit for review</button>}
         {paper.status === "under_review" && isSetter && (
           <Btn busy={busy === "withdraw"} onClick={async () => {
             if (await confirm({ title: "Withdraw from review", confirmText: "Withdraw",
               message: "Take this paper back from the HOD's review queue so you can correct it? You can submit it again afterwards." }))
               act("withdraw", () => api.post(`/papers/${paper.id}/withdraw`), "Paper withdrawn – you can edit it now");
-          }}>↩ Withdraw from review</Btn>
+          }}><Icon n="undo" /> Withdraw from review</Btn>
         )}
         {paper.status === "rejected" && isSetter && (
           <Btn busy={busy === "reopen"} onClick={() => act("reopen", () => api.post(`/papers/${paper.id}/reopen`), "Paper reopened as draft")}>Reopen for edits</Btn>
@@ -59,7 +60,7 @@ export default function PaperDetail() {
           <Btn className="btn-success" busy={busy === "approve"} disabled={draftCount > 0} onClick={async () => {
             if (await confirm({ title: "Approve paper", message: "Approving locks the paper, records you as approver and adds a QR code for authenticity. Continue?", confirmText: "Approve" }))
               act("approve", () => api.post(`/papers/${paper.id}/approve`, { comment: "Approved" }), "Paper approved");
-          }}>✓ Approve</Btn>
+          }}><Icon n="check" /> Approve</Btn>
         </>}
         {editable && <button className="btn btn-danger" onClick={async () => {
           if (await confirm({ message: "Delete this draft paper?", danger: true, confirmText: "Delete" }))
@@ -70,13 +71,13 @@ export default function PaperDetail() {
       {paper.status === "rejected" && <div className="alert alert-danger mb">This paper was rejected. See the Review tab for comments, then reopen it to make corrections.</div>}
       {draftCount > 0 && (
         <div className="ai-note mb" style={{ flexWrap: "wrap", alignItems: "center" }}>
-          <span style={{ flex: 1, minWidth: 220 }}>✦ {draftCount} question(s) are drafts (new AI questions). Read each one (use
+          <span style={{ flex: 1, minWidth: 220 }}><Icon n="ai" /> {draftCount} question(s) are drafts (new AI questions). Read each one (use
             <b> Review / edit</b> to change it), then approve them. {AI_NOTE}</span>
           {editable && <Btn className="btn-success btn-sm" busy={busy === "apprall"} onClick={async () => {
             if (await confirm({ title: "Approve reviewed questions", confirmText: "Yes, approve all",
               message: `Confirm that you have read and checked all ${paper.items.length} questions and their answer keys. They will be marked as faculty-approved (this is recorded in the audit log).` }))
               act("apprall", () => api.post(`/papers/${paper.id}/approve-reviewed`), "Questions and answer keys approved");
-          }}>✓ I reviewed them – approve all</Btn>}
+          }}><Icon n="check" /> I reviewed them – approve all</Btn>}
         </div>
       )}
       {paper.validation_override && <div className="alert alert-warn mb"><b>Validation override by setter:</b> {paper.validation_override}</div>}
@@ -137,7 +138,7 @@ function QuestionsTab({ paper, subject, editable, act, busy, reload }) {
                     {editable && <>
                       <button className="btn btn-xs" onClick={() => setReplaceFor(it)}>Replace</button>
                       <Btn className="btn-ai btn-xs" busy={busy === `regen${it.item_id}`} onClick={() =>
-                        act(`regen${it.item_id}`, () => api.post(`/papers/${paper.id}/items/${it.item_id}/regenerate`), "New AI question added as draft")}>✦ Regenerate</Btn>
+                        act(`regen${it.item_id}`, () => api.post(`/papers/${paper.id}/items/${it.item_id}/regenerate`), "New AI question added as draft")}><Icon n="ai" /> Regenerate</Btn>
                       <button className="btn btn-xs btn-danger" onClick={() => act("rm", () => api.delete(`/papers/${paper.id}/items/${it.item_id}`), "Removed")}>Remove</button>
                     </>}
                   </div>
@@ -189,7 +190,7 @@ function AutoFixButton({ paper, act, busy, onDone, className = "btn-ai btn-sm" }
     <Btn className={className} busy={busy === "autofix"} onClick={async () => {
       const r = await act("autofix", () => api.post(`/papers/${paper.id}/auto-fix`));
       if (r) onDone?.(r.data);
-    }}>{busy === "autofix" ? "Fixing with AI… (up to a minute)" : "✦ Fix problems automatically"}</Btn>
+    }}>{busy === "autofix" ? "Fixing with AI… (up to a minute)" : <><Icon n="ai" /> Fix problems automatically</>}</Btn>
   );
 }
 
@@ -209,7 +210,7 @@ function ValidationTab({ paper, editable, act, busy }) {
   const [fixMsg, setFixMsg] = useState("");
   const { data: sim, loading: simLoading } = useFetch(`/papers/${paper.id}/similarity?v=${paper.version}`);
   if (loading) return <Loading text="Running blueprint and quality checks…" />;
-  const icon = { ok: "✓", warn: "!", fail: "✕" };
+  const icon = { ok: <Icon n="check" weight="bold" />, warn: <Icon n="warning" weight="bold" />, fail: <Icon n="x" weight="bold" /> };
   return (
     <div className="grid g2" style={{ alignItems: "start" }}>
       <div className="card">
@@ -271,15 +272,9 @@ function CoPoTab({ paper }) {
             <Btn className="btn-sm" busy={busy === "pdf"} onClick={async () => {
               const r = await run("pdf", () => api.post(`/papers/${paper.id}/export?kind=copo_report&fmt=pdf`));
               if (r) downloadFile(`/documents/${r.data.document_id}/download`, r.data.file_name);
-            }}>⇩ CO–PO report (PDF)</Btn></div>
-          <div className="card-body" style={{ height: 240 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.co_rows} margin={{ left: -18 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1e8dc" />
-                <XAxis dataKey="co_code" /><YAxis unit="%" /><Tooltip />
-                <Bar dataKey="weight_percent" name="% of marks" fill="#9f1239" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            }}><Icon n="download" /> CO–PO report (PDF)</Btn></div>
+          <div className="chart-body" style={{ height: 240 }}>
+            <ColumnChart data={data.co_rows} x="co_code" y="weight_percent" name="Share of marks" unit="%" valueLabels />
           </div>
         </div>
         <div className="card">
@@ -474,13 +469,13 @@ function ExportTab({ paper, setPaper, user }) {
             <div key={k} className="row between">
               <span className="bold">{l}</span>
               <div className="row">
-                <Btn className="btn-sm" busy={busy === `${k}pdf`} disabled={!approved} onClick={() => exp(k, "pdf")}>⇩ PDF</Btn>
-                <Btn className="btn-sm" busy={busy === `${k}docx`} disabled={!approved} onClick={() => exp(k, "docx")}>⇩ DOCX</Btn>
+                <Btn className="btn-sm" busy={busy === `${k}pdf`} disabled={!approved} onClick={() => exp(k, "pdf")}><Icon n="download" /> PDF</Btn>
+                <Btn className="btn-sm" busy={busy === `${k}docx`} disabled={!approved} onClick={() => exp(k, "docx")}><Icon n="download" /> DOCX</Btn>
               </div>
             </div>
           ))}
           <div className="row between"><span className="bold">CO–PO mapping report</span>
-            <Btn className="btn-sm" busy={busy === "copo_reportpdf"} onClick={() => exp("copo_report", "pdf")}>⇩ PDF</Btn></div>
+            <Btn className="btn-sm" busy={busy === "copo_reportpdf"} onClick={() => exp("copo_report", "pdf")}><Icon n="download" /> PDF</Btn></div>
           <div className="small muted">Every export is stored in secure document storage, versioned and logged. See <Link to="/documents">Documents</Link>.</div>
         </div>
       </div>

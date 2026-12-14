@@ -1,7 +1,7 @@
 """Module 13 (online tests - faculty side) and Module 11 (AI-assisted answer evaluation with
 faculty verification). AI marks are suggestions only; only faculty confirmation sets final marks."""
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy.orm import Session
+from ..odm import Session
 
 from ..auth.deps import ensure_subject_access, require_role
 from ..database import get_db
@@ -10,6 +10,7 @@ from ..schemas.requests import TestIn, TestUpdate, VerifyMarksIn
 from ..services import gemini_service as ai
 from ..services import test_service
 from ..services.audit import log_action
+from ..utils.queries import department_subject_ids
 from ..utils.time import iso, to_naive_utc, utcnow
 
 router = APIRouter(prefix="/api/tests", tags=["Online tests & evaluation"])
@@ -44,9 +45,9 @@ def _test(db: Session, test_id: int, user: User) -> Test:
 @router.get("")
 def list_tests(subject_id: int | None = None, db: Session = Depends(get_db), user: User = Depends(staff)):
     test_service.sweep_expired(db)
-    q = db.query(Test).join(Subject, Subject.id == Test.subject_id)
+    q = db.query(Test)
     if user.role != "admin" and user.department_id:
-        q = q.filter(Subject.department_id == user.department_id)
+        q = q.filter(Test.subject_id.in_(department_subject_ids(db, user.department_id)))
     if subject_id:
         q = q.filter(Test.subject_id == subject_id)
     return [test_dict(db, t) for t in q.order_by(Test.created_at.desc())]
@@ -80,6 +81,12 @@ def create_test(data: TestIn, request: Request, db: Session = Depends(get_db), u
              results_released=data.is_practice)
     db.add(t)
     db.commit()
+    if t.published:
+        from ..services.notify import notify, students_of_subject
+        when = f" on {t.start_time:%d %b %Y, %H:%M} UTC" if t.start_time else ""
+        notify(db, students_of_subject(db, t.subject), "test", f"New test: {t.title}",
+               f"{t.subject.code} - {t.subject.name}{when}. Duration {t.duration_minutes} min.", "/my/tests")
+        db.commit()
     log_action(db, user.id, "create_test", "test", t.id, {"title": t.title}, request)
     return test_dict(db, t)
 
@@ -91,8 +98,14 @@ def update_test(test_id: int, data: TestUpdate, db: Session = Depends(get_db), u
     for k in ("start_time", "end_time"):
         if k in changes:
             changes[k] = to_naive_utc(changes[k])
+    newly_released = changes.get("results_released") is True and not t.results_released
     for k, v in changes.items():
         setattr(t, k, v)
+    if newly_released:
+        from ..services.notify import notify
+        takers = [a.student_id for a in db.query(TestAttempt).filter(TestAttempt.test_id == t.id)]
+        notify(db, takers, "results", f"Results released: {t.title}",
+               "Your marks and feedback are ready.", "/my/results")
     db.commit()
     return test_dict(db, t)
 

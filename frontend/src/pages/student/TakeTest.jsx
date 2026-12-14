@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import api, { errMsg } from "../../api/client";
 import { Btn, ErrorBox, Loading, useConfirm, useToast } from "../../components/ui";
+import Icon from "../../components/Icon";
 
 /** Module 13: timed online test with autosave, countdown and auto-submit
  *  (the server also enforces the deadline, so closing the browser does not help). */
@@ -39,8 +40,9 @@ export default function TakeTest() {
     submittedRef.current = true;
     setSubmitting(true);
     try {
-      await api.post(`/student/attempts/${att.attempt_id}/submit`, payload());
+      const r = await api.post(`/student/attempts/${att.attempt_id}/submit`, payload());
       toast.success(auto ? "Time is over. Your test was submitted automatically." : "Test submitted");
+      if (r.data.new_badges?.length) toast.success(`New badge earned! See “Progress & badges”.`);
     } catch (e) {
       toast.info(errMsg(e));
     }

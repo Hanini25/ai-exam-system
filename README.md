@@ -9,21 +9,24 @@ and then measure Course Outcome (CO) and Programme Outcome (PO) attainment.
 | Layer | Technology |
 |---|---|
 | Frontend | React 18 (Vite), React Router, Axios, Recharts, plain CSS |
-| Backend | Python FastAPI, SQLAlchemy 2, Pydantic 2 |
-| Database | MySQL 8 |
-| AI | Google Gemini API (`google-genai`), with an offline *mock* mode for demos |
+| Backend | Python FastAPI, Pydantic 2, a small ODM (`app/odm.py`) on PyMongo |
+| Database | MongoDB 8+ (local on the Mac, or free MongoDB Atlas in the cloud) |
+| AI | Ollama (free local model, `llama3.2:3b`) **or** Google Gemini API, plus an offline *mock* mode |
+| UI | Light & dark mode (☾ button, follows the system setting), installable on phones |
 | Documents | python-docx (DOCX), ReportLab (PDF), qrcode |
 
 ---
 
-## 1. Install the software (Windows 10/11)
+## 1. Install the software
 
-1. **Python 3.11 or newer**: https://www.python.org/downloads/ (tick *"Add python.exe to PATH"* during setup)
+1. **Python 3.11 or newer**: https://www.python.org/downloads/
 2. **Node.js 20 LTS or newer**: https://nodejs.org/
-3. **MySQL 8 Community Server + MySQL Workbench**: https://dev.mysql.com/downloads/installer/
-   (remember the *root* password you set)
-4. **VS Code** (recommended): https://code.visualstudio.com/
-5. **Gemini API key** (free tier is enough for a demo): https://aistudio.google.com/app/apikey
+3. **MongoDB Community Server**: https://www.mongodb.com/try/download/community
+   On this Mac it is already installed in `~/mongodb`; `./start_services.sh` starts it (data in `~/mongodb/data`).
+   Instead of a local server you can use a free **MongoDB Atlas** cluster (set `MONGODB_URI`).
+4. **Ollama** (free local AI, optional): https://ollama.com/download, then
+   `ollama pull llama3.2:3b` and `ollama pull nomic-embed-text`. Already installed on this Mac.
+5. **Gemini API key** (optional, faster and reads handwriting): https://aistudio.google.com/app/apikey
 
 ## 2. Set up the backend
 
@@ -39,14 +42,17 @@ copy .env.example .env
 
 Open `backend\.env` and set:
 
-* `DATABASE_URL=mysql+pymysql://root:YOUR_MYSQL_PASSWORD@localhost:3306/ai_exam_system`
-* `GEMINI_API_KEY=` your key
+* `MONGODB_URI=mongodb://127.0.0.1:27017` (or your Atlas `mongodb+srv://…` link) and `MONGODB_DB=ai_exam_system`
+* `AI_MODE=ollama` (free, local), `gemini` (needs `GEMINI_API_KEY`) or `mock` (offline demo)
 * `JWT_SECRET=` any long random text
 
-> No internet or no API key on demo day? Set `AI_MODE=mock`. Every AI feature keeps working with
-> simple built-in logic, and its output is labelled "[Mock AI]".
+> The admin can also switch the AI engine in **Settings → AI engine**. With `OLLAMA_FALLBACK=true`
+> the app uses Ollama automatically when Gemini is busy or out of quota.
+> On a CPU-only Mac the local model needs about 30–90 seconds per request.
+> To read photos (old papers, handwritten answer sheets) locally, also run `ollama pull qwen2.5vl:3b`
+> and set `OLLAMA_VISION_MODEL=qwen2.5vl:3b`; otherwise photos need Gemini.
 
-Create the database, tables and demo data (the database is created automatically):
+Create the demo data (⚠ this **deletes** everything in the database first):
 
 ```powershell
 python seed.py --yes
@@ -55,11 +61,16 @@ python seed.py --yes
 Start the API server:
 
 ```powershell
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --port 8010
 ```
 
-* API: http://localhost:8000
-* Interactive API documentation (good for the viva): **http://localhost:8000/docs**
+* API: http://localhost:8010
+* Interactive API documentation (good for the viva): **http://localhost:8010/docs**
+
+On the Mac, `Start Exam App.command` (Desktop) starts MongoDB, Ollama, the API and the website in one go.
+
+**Moving old SQL data:** `python migrate_sql_to_mongo.py migration_dump --replace` imports a JSON dump
+of the old MySQL/PostgreSQL tables (already done once on 12 Dec 2026: 2,228 records).
 
 ## 3. Set up the frontend
 
@@ -114,6 +125,25 @@ one paper waiting for review, and one completed online test with evaluated scrip
 10. Click the **✦ chat button**: "hard long questions from unit 3", or press 🎤 and speak.
 11. **Admin** → *Audit logs*: every action above is recorded.
 
+### New features
+
+12. **🔔 Notifications centre** (bell in the top bar): reviewers are told when a paper is submitted,
+    setters when it is approved or sent back, students when a test is scheduled, results are released,
+    a timetable is published or they earn a badge.
+13. **📥 Import old papers** (Faculty): upload last year's paper (PDF / Word / text / photos, or paste
+    the text). AI splits it into questions and tags unit, CO, Bloom level, difficulty and marks; each
+    question is checked against the bank ("already in bank" ones are unticked). Fix anything, then
+    *Add to question bank*: they are saved as **drafts** for review. Without AI an offline splitter is used.
+14. **🗓 Timetable & seating** (HOD / Admin): choose semesters, first date, FN/AN sessions, study
+    holidays, holidays and halls → a clash-free timetable (one paper per semester per day, no Sundays)
+    and seating plans where neighbouring columns write different papers. Edit a slot (clashes are
+    checked), *Publish* (everyone is notified) and download the PDF. **Students** see *Exam timetable
+    & seat* with their hall and seat number. Set each student's **semester** on the Users page.
+15. **🏆 Progress & badges** (Student): score trend, unit strengths, topics to revise, practice streak
+    and 11 badges (First Step, Week Warrior, Perfect Paper, CO Master…). Staff see every student
+    under *Student progress*.
+16. **☾ Dark mode**: button in the top bar; it follows the Mac/phone setting until you choose.
+
 ## 6. Run the tests
 
 ```powershell
@@ -122,8 +152,9 @@ venv\Scripts\activate
 pytest -q
 ```
 
-The tests cover blueprint validation, CO/PO attainment, performance analytics, similarity, and the
-AI safety rules (mark clamping, answer-key totals).
+The tests cover blueprint validation, CO/PO attainment, performance analytics, similarity, the
+AI safety rules (mark clamping, answer-key totals) and, when MongoDB is running, a full end-to-end API
+run for every role and every feature (in a separate `ai_exam_system_test` database that is deleted after).
 
 ## 7. Project structure
 
@@ -132,8 +163,9 @@ backend/
   app/
     main.py              FastAPI app, routers, CORS, AI error handler
     config.py            .env settings
-    database.py          SQLAlchemy engine/session
-    models/              tables (academic, questions, papers, assessment, system)
+    odm.py               small MongoDB object mapper (sessions, queries, relations, FK rules, ids)
+    database.py          MongoDB session helpers
+    models/              collections (academic, questions, papers, assessment, system, extras)
     schemas/requests.py  Pydantic input validation
     auth/                PBKDF2 password hashing, JWT, role checks
     routers/             one file per functional area (see docs/MODULES.md)
@@ -147,13 +179,18 @@ backend/
       export_service.py  college-format DOCX/PDF
       qr_service.py      QR code + tamper-evident content hash
       test_service.py    online test timing / auto-submit / grading
+      notify.py          notifications centre
+      timetable_service.py   clash-free timetable + seating
+      badge_service.py   student progress and badges
   storage/               uploaded syllabi and exported papers (private)
   seed.py, seed_data.py  demo data
+  migrate_sql_to_mongo.py  one-time import of the old SQL data
   tests/                 pytest unit tests
 frontend/
   src/pages/admin|faculty|student|common   screens by role
   src/components/        layout, chatbot, question editor, shared UI
-database/schema.sql      MySQL schema (same as the SQLAlchemy models)
+database/schema.sql      old MySQL schema (kept for the project report; no longer used)
+start_services.sh        starts MongoDB and Ollama on the Mac
 docs/                    module map, API overview, sample syllabus
 ```
 
@@ -166,13 +203,14 @@ docs/                    module map, API overview, sample syllabus
 
 | Problem | Fix |
 |---|---|
-| `Access denied for user 'root'` | Wrong password in `DATABASE_URL` |
-| `Can't connect to MySQL server` | Start the *MySQL80* service (Windows Services) |
-| Frontend shows "Cannot reach the server" | The backend is not running on port 8000 |
+| `Cannot reach MongoDB` in the log | Run `./start_services.sh` (or check `MONGODB_URI` / Atlas Network Access) |
+| "The local model is not ready" | Open the Ollama app, then `ollama pull llama3.2:3b` |
+| Local AI is slow | Normal on a CPU-only Mac (30–90 s); use Gemini for speed |
+| Frontend shows "Cannot reach the server" | The backend is not running on port 8010 |
 | "Gemini rejected the API key" | Check `GEMINI_API_KEY`, or use `AI_MODE=mock` |
 | "Gemini usage limit reached" | Free-tier rate limit: wait a minute, or use `AI_MODE=mock` |
 | `pip install` fails on `cryptography` | Upgrade pip: `python -m pip install --upgrade pip` |
-| Port 5173 or 8000 already in use | Close the old terminal, or `uvicorn app.main:app --port 8001` and update `vite.config.js` |
+| Port 5173 or 8010 already in use | Close the old terminal, or use another port and update `vite.config.js` |
 
 ## 9. Security notes
 
@@ -187,5 +225,5 @@ docs/                    module map, API overview, sample syllabus
 
 ## 10. Future scope
 
-Handwritten answer-sheet evaluation (OCR), legally valid digital signatures, a mobile app,
+Legally valid digital signatures, a native mobile app,
 integration with the State Board (DOTE) portal, and webcam proctoring.

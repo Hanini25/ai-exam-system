@@ -28,6 +28,7 @@ class UserCreate(BaseModel):
     role: Role
     department_id: Optional[int] = None
     register_no: Optional[str] = Field(default=None, max_length=40)
+    semester_id: Optional[int] = None
 
 
 class UserUpdate(BaseModel):
@@ -35,6 +36,7 @@ class UserUpdate(BaseModel):
     role: Optional[Role] = None
     department_id: Optional[int] = None
     register_no: Optional[str] = Field(default=None, max_length=40)
+    semester_id: Optional[int] = None
     is_active: Optional[bool] = None
     new_password: Optional[str] = Field(default=None, min_length=8, max_length=128)
 

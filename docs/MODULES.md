@@ -22,6 +22,12 @@
 | 18 | Formatting & export | `services/export_service.py`, `papers.py` (`/export`, `/preview`) | Paper → Export & QR |
 | 19 | Paper authenticity (QR) | `services/qr_service.py`, `routers/verify.py` | Public page `/verify/:token` |
 | 20 | Chatbot & voice search | `routers/chat.py`, `gemini_service.parse_search_query` | ✦ chat button (Web Speech API for voice) |
+| 21 | Notifications centre | `services/notify.py`, `routers/notifications.py` (hooks in `papers.py`, `tests.py`, `timetable.py`, `badge_service.py`) | 🔔 bell in the top bar |
+| 22 | Previous-year paper import | `routers/paper_import.py`, `gemini_service.extract_paper_questions` / `split_paper_text`, prompt `EXTRACT_PAPER_QUESTIONS` | Import old papers |
+| 23 | Exam timetable & seating | `services/timetable_service.py` (`build_slots`, `check_clashes`, `seat_session`), `routers/timetable.py` | Timetable & seating, Student → Exam timetable & seat |
+| 24 | Student progress & badges | `services/badge_service.py`, `routers/progress.py` | Student → Progress & badges, Staff → Student progress |
+| 25 | AI engine (Ollama / Gemini / mock) | `gemini_service._call_json` / `_ollama_json`, `routers/ai_engine.py` | Admin → Settings → AI engine |
+| 26 | MongoDB data layer | `app/odm.py`, `models/*`, `services/cloud_db.py` (Atlas move), `migrate_sql_to_mongo.py` | Admin → Database (MongoDB) |
 
 ## Key formulas
 
@@ -33,7 +39,7 @@
 
 **PO attainment**: PO = Σ(CO level × CO–PO strength) ÷ Σ(CO–PO strength), over COs mapped to that PO.
 
-**Similarity**: cosine similarity of text embeddings (Gemini `gemini-embedding-001`, 768 dimensions;
+**Similarity**: cosine similarity of text embeddings (Gemini `gemini-embedding-001`, 768 dimensions, or Ollama `nomic-embed-text`;
 an offline hashed n-gram embedding is used in mock mode). ≥ 0.90 → likely duplicate, ≥ 0.80 → similar (configurable).
 
 **Paper authenticity**: on approval a random token goes into the QR code, and a SHA-256 hash of the

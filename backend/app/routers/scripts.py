@@ -9,7 +9,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from ..odm import Session
 
 from ..auth.deps import STAFF, ensure_subject_access, require_role
 from ..config import settings
@@ -17,6 +17,7 @@ from ..database import get_db
 from ..models import QuestionPaper, ScriptCheck, Subject, User
 from ..services import script_service as svc
 from ..services.audit import log_action
+from ..utils.queries import department_subject_ids
 from ..utils.time import iso, utcnow
 
 router = APIRouter(prefix="/api/scripts", tags=["Handwritten answer-sheet checking"])
@@ -61,10 +62,9 @@ def _detail(s: ScriptCheck) -> dict:
 
 @router.get("/papers")
 def papers_for_checking(db: Session = Depends(get_db), user: User = Depends(staff)):
-    q = db.query(QuestionPaper).join(Subject, Subject.id == QuestionPaper.subject_id) \
-        .filter(QuestionPaper.status == "approved")
+    q = db.query(QuestionPaper).filter(QuestionPaper.status == "approved")
     if user.role != "admin" and user.department_id:
-        q = q.filter(Subject.department_id == user.department_id)
+        q = q.filter(QuestionPaper.subject_id.in_(department_subject_ids(db, user.department_id)))
     out = []
     for p in q.order_by(QuestionPaper.approved_at.desc()):
         qs = svc.paper_questions(p)

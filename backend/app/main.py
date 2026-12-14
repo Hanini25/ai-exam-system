@@ -9,10 +9,10 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from . import models  # noqa: F401  (registers all tables)
+from . import models  # noqa: F401  (registers all MongoDB collections)
 from .config import settings
-from .routers import (academic, analytics, auth, chat, documents, papers, questions, scripts, student, syllabus,
-                      system_db, tests, verify)
+from .routers import (academic, ai_engine, analytics, auth, chat, documents, notifications, paper_import, papers,
+                      progress, questions, scripts, student, syllabus, system_db, tests, timetable, verify)
 from .services.gemini_service import AIServiceError
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -39,17 +39,23 @@ async def ai_error_handler(_: Request, exc: AIServiceError):
 
 
 for r in (auth, academic, syllabus, questions, papers, documents, tests, scripts, student, analytics, chat, verify,
-          system_db):
+          system_db, ai_engine, notifications, paper_import, timetable, progress):
     app.include_router(r.router)
 
 
 @app.on_event("startup")
-def create_missing_tables():
-    """Creates any NEW tables (e.g. practice_papers) on an existing database. Existing data is untouched.
-    In cloud mode (AUTO_SEED=true) an empty database is filled with the demo data once."""
-    from .database import Base, SessionLocal, engine
+def prepare_database():
+    """Creates the MongoDB indexes (unique rules) and id counters. Existing data is untouched.
+    When AUTO_SEED=true and the database is empty, the demo data is loaded once."""
+    from .database import SessionLocal, ensure_indexes, sync_counters
     from .models import User
-    Base.metadata.create_all(engine)
+    log = logging.getLogger("startup")
+    try:
+        ensure_indexes()
+        sync_counters()
+    except Exception as exc:  # noqa: BLE001  (show a clear hint instead of a crash loop)
+        log.error("Cannot reach MongoDB at %s: %s. Start MongoDB (see README).", settings.MONGODB_URI, exc)
+        return
     if settings.AUTO_SEED:
         db = SessionLocal()
         try:
@@ -61,8 +67,17 @@ def create_missing_tables():
             from pathlib import Path
             sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
             import seed
-            logging.getLogger("startup").info("Empty database: loading demo data ...")
+            log.info("Empty database: loading demo data ...")
             seed.main(force=True)
+
+
+def _tunnel_running() -> bool:
+    """The link in tunnel.log only works while the cloudflared tunnel is still running."""
+    import subprocess
+    try:
+        return subprocess.run(["pgrep", "-f", "cloudflared tunnel"], capture_output=True, timeout=3).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 @app.get("/api/system/phone-link", tags=["System"])
@@ -90,7 +105,7 @@ def phone_link(request: Request, port: str = ""):
     # Internet link made by the Mac app (Cloudflare quick tunnel), if it is running
     public = None
     log_file = Path(__file__).resolve().parent.parent.parent / "tunnel.log"
-    if log_file.exists():
+    if log_file.exists() and _tunnel_running():
         import re
         found = re.findall(r"https://[a-z0-9-]+\.trycloudflare\.com", log_file.read_text(errors="ignore"))
         public = found[-1] if found else None
@@ -104,9 +119,16 @@ def phone_link(request: Request, port: str = ""):
 
 @app.get("/api/health", tags=["System"])
 def health():
-    from .db_url import describe
-    return {"status": "ok", "ai_mode": settings.AI_MODE, "model": settings.GEMINI_MODEL,
-            "database": describe(settings.DATABASE_URL)["label"]}
+    from .odm import client
+    from .services.cloud_db import describe
+    try:
+        client().admin.command("ping")
+        db_ok = True
+    except Exception:  # noqa: BLE001
+        db_ok = False
+    model = {"ollama": settings.OLLAMA_MODEL, "gemini": settings.GEMINI_MODEL}.get(settings.AI_MODE, "offline demo")
+    return {"status": "ok" if db_ok else "database_unreachable", "ai_mode": settings.AI_MODE, "model": model,
+            "database": describe(settings.MONGODB_URI)["label"], "database_ok": db_ok}
 
 
 # ---------------------------------------------------------------- cloud mode: serve the React app

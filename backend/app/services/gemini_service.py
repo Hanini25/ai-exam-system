@@ -1,6 +1,12 @@
-"""Single gateway for every AI call in the system (Google Gemini API).
+"""Single gateway for every AI call in the system.
 
-* Every function asks Gemini for strict JSON and validates it with Pydantic.
+AI engines (AI_MODE in .env, or Admin -> Settings -> AI engine):
+* "gemini" - Google Gemini API (needs internet + key). When Google is busy or the free quota is used up,
+             the local Ollama model is used automatically (OLLAMA_FALLBACK=true).
+* "ollama" - a free local model on this computer through Ollama (no internet, no limits, private).
+* "mock"   - built-in offline logic for demos.
+
+* Every function asks the model for strict JSON and validates it with Pydantic.
 * On invalid output it retries once, then raises AIServiceError with a friendly message.
 * AI_MODE=mock in .env switches to built-in offline logic so the system can still be
   demonstrated without internet. Mock output is clearly labelled.
@@ -143,6 +149,109 @@ def is_mock() -> bool:
     return settings.AI_MODE == "mock"
 
 
+def is_ollama() -> bool:
+    return settings.AI_MODE == "ollama"
+
+
+# =========================================================================== Ollama (local AI)
+def ollama_status() -> dict:
+    """Is the local Ollama server running and which models are installed?"""
+    import httpx
+    try:
+        r = httpx.get(f"{settings.OLLAMA_URL}/api/tags", timeout=3)
+        names = [m.get("name", "") for m in r.json().get("models", [])]
+        want = settings.OLLAMA_MODEL if ":" in settings.OLLAMA_MODEL else settings.OLLAMA_MODEL + ":latest"
+        return {"running": True, "models": names, "model": settings.OLLAMA_MODEL, "model_ready": want in names,
+                "embed_model": _ollama_embed_model(names), "vision_model": settings.OLLAMA_VISION_MODEL or None}
+    except Exception:  # noqa: BLE001
+        return {"running": False, "models": [], "model": settings.OLLAMA_MODEL, "model_ready": False,
+                "embed_model": None, "vision_model": settings.OLLAMA_VISION_MODEL or None}
+
+
+def _ollama_embed_model(installed: list[str] | None = None) -> str | None:
+    want = (settings.OLLAMA_EMBED_MODEL or "").strip()
+    if not want:
+        return None
+    if installed is None:
+        return want
+    full = want if ":" in want else want + ":latest"
+    return want if full in installed else None
+
+
+def _split_parts(prompt) -> tuple[str, list[bytes]]:
+    """Text + images from a Gemini-style prompt (str, or list of str / image parts)."""
+    if isinstance(prompt, str):
+        return prompt, []
+    texts, images = [], []
+    for p in prompt:
+        if isinstance(p, str):
+            texts.append(p)
+        else:
+            data = getattr(getattr(p, "inline_data", None), "data", None)
+            if data:
+                images.append(data)
+    return "\n".join(texts), images
+
+
+def _ollama_json(prompt, schema: type[BaseModel], temperature: float = 0.4,
+                 system: str | None = prompts.SYSTEM_EXAMINER) -> BaseModel:
+    """Ask the local Ollama model for JSON that matches `schema` (structured output), validated by Pydantic."""
+    import base64
+
+    import httpx
+
+    text, images = _split_parts(prompt)
+    model = settings.OLLAMA_MODEL
+    if images:
+        if not settings.OLLAMA_VISION_MODEL:
+            raise AIServiceError("Reading photos with the local AI needs a vision model. Run "
+                                 "`ollama pull qwen2.5vl:3b` and set OLLAMA_VISION_MODEL=qwen2.5vl:3b in backend/.env, "
+                                 "or use Gemini for answer sheets.")
+        model = settings.OLLAMA_VISION_MODEL
+    shape = json.dumps(schema.model_json_schema())
+    messages = []
+    if system:
+        messages.append({"role": "system", "content": system})
+    user_msg = {"role": "user", "content": text + "\n\nReply with ONE JSON object only (no markdown) that "
+                                                   "matches this JSON schema:\n" + shape}
+    if images:
+        user_msg["images"] = [base64.b64encode(b).decode() for b in images]
+    messages.append(user_msg)
+    last_error = None
+    for attempt, fmt in enumerate((schema.model_json_schema(), "json")):
+        body = {"model": model, "stream": False, "format": fmt, "messages": messages,
+                "options": {"temperature": temperature, "num_ctx": 8192}, "keep_alive": "30m"}
+        try:
+            r = httpx.post(f"{settings.OLLAMA_URL}/api/chat", json=body, timeout=settings.OLLAMA_TIMEOUT_SECONDS)
+        except httpx.ConnectError as exc:
+            raise AIServiceError("The local AI (Ollama) is not running. Open the Ollama app, "
+                                 "or switch the AI engine to Gemini in Settings.") from exc
+        except httpx.TimeoutException as exc:
+            raise AIServiceError("The local AI took too long. Try fewer questions at a time.") from exc
+        if r.status_code == 404:
+            raise AIServiceError(f"The local model '{model}' is not installed. Run: ollama pull {model}")
+        if r.status_code >= 400:
+            last_error = r.text[:200]
+            continue
+        raw = (r.json().get("message", {}).get("content") or "").strip()
+        if raw.startswith("```"):
+            raw = raw.strip("`").removeprefix("json").strip()
+        try:
+            if raw.startswith("[") and len(schema.model_fields) == 1:
+                raw = json.dumps({next(iter(schema.model_fields)): json.loads(raw)})
+            out = schema.model_validate_json(raw)
+            log.info("Ollama %s via %s ok", schema.__name__, model)
+            return out
+        except (ValidationError, json.JSONDecodeError, ValueError) as exc:
+            last_error = exc
+            log.warning("Ollama %s returned invalid JSON (attempt %s): %s", model, attempt + 1, str(exc)[:200])
+    raise AIServiceError(f"The local AI did not return a valid answer. Please try again. ({str(last_error)[:150]})")
+
+
+def _ollama_available() -> bool:
+    return settings.OLLAMA_FALLBACK and ollama_status()["model_ready"]
+
+
 _client = None
 
 
@@ -204,9 +313,16 @@ def _call_json(prompt, schema: type[BaseModel], temperature: float = 0.4,
     """
     import time
 
-    from google.genai import types
+    if is_ollama():
+        return _ollama_json(prompt, schema, temperature, system)
+    try:
+        from google.genai import types
 
-    client = _get_client()
+        client = _get_client()
+    except AIServiceError:
+        if _ollama_available():  # no Gemini key: use the local model instead
+            return _ollama_json(prompt, schema, temperature, system)
+        raise
     configured = [settings.GEMINI_MODEL] + [m for m in settings.GEMINI_FALLBACK_MODELS if m != settings.GEMINI_MODEL]
     last_error = None
     tried: list[str] = []
@@ -273,6 +389,12 @@ def _call_json(prompt, schema: type[BaseModel], temperature: float = 0.4,
         if out is not None:
             return out
     msg = str(last_error)
+    if _ollama_available():  # Google busy / out of quota: keep working with the local model
+        log.info("Gemini unavailable (%s) - using local Ollama model %s", msg[:120], settings.OLLAMA_MODEL)
+        try:
+            return _ollama_json(prompt, schema, temperature, system)
+        except AIServiceError as exc:
+            log.warning("Ollama fallback failed too: %s", exc)
     if _is_limit_or_busy(msg):
         raise AIServiceError("Google's free AI is busy or today's free quota is used up. "
                              "Please try again in a few minutes (daily limits reset after 24 hours).")
@@ -327,13 +449,20 @@ def generate_questions(*, subject_code: str, subject_name: str, units: list[dict
     result: GeneratedQuestionList = _call_json(prompt, GeneratedQuestionList, temperature=0.8)
     cleaned = []
     valid_cos = {c["co_code"] for c in cos}
-    for q in result.questions[:count]:
+    valid_units = {u["unit_no"] for u in units}
+    for i, q in enumerate(result.questions[:count]):
         q.type = qtype
         q.marks = marks
         q.difficulty = _normalise_choice(q.difficulty, DIFFS, "Medium")
         q.bloom_level = _normalise_choice(q.bloom_level, BLOOMS, "Understand")
+        if unit_plan and i < len(unit_plan) and q.unit_no not in valid_units:
+            q.unit_no = unit_plan[i]  # small local models sometimes forget the unit
+        if q.co_code and q.co_code.upper().replace(" ", "") in valid_cos:
+            q.co_code = q.co_code.upper().replace(" ", "")
         if q.co_code not in valid_cos:
-            q.co_code = None
+            # usual syllabus layout: Unit n -> COn (faculty can still change it before approving)
+            guess = f"CO{q.unit_no}" if q.unit_no else None
+            q.co_code = guess if guess in valid_cos else (next(iter(valid_cos)) if len(valid_cos) == 1 else None)
         if qtype == "mcq":
             if not q.options or len(q.options) < 2 or q.correct_option is None \
                     or not (0 <= q.correct_option < len(q.options)):
@@ -490,7 +619,19 @@ LOCAL_EMBED_MODEL = "local-hash-1024"
 
 
 def embedding_model_name() -> str:
-    return LOCAL_EMBED_MODEL if is_mock() or not settings.GEMINI_API_KEY else settings.GEMINI_EMBED_MODEL
+    if is_mock():
+        return LOCAL_EMBED_MODEL
+    if is_ollama() or not settings.GEMINI_API_KEY:
+        return f"ollama:{settings.OLLAMA_EMBED_MODEL}" if settings.OLLAMA_EMBED_MODEL else LOCAL_EMBED_MODEL
+    return settings.GEMINI_EMBED_MODEL
+
+
+def _ollama_embed(texts: list[str]) -> list[list[float]]:
+    import httpx
+    r = httpx.post(f"{settings.OLLAMA_URL}/api/embed", json={"model": settings.OLLAMA_EMBED_MODEL, "input": texts},
+                   timeout=settings.OLLAMA_TIMEOUT_SECONDS)
+    r.raise_for_status()
+    return r.json()["embeddings"]
 
 
 def embed_texts(texts: list[str]) -> tuple[str, list[list[float]]]:
@@ -498,6 +639,15 @@ def embed_texts(texts: list[str]) -> tuple[str, list[list[float]]]:
     model = embedding_model_name()
     if model == LOCAL_EMBED_MODEL:
         return model, [local_embedding(t) for t in texts]
+    if model.startswith("ollama:"):
+        try:
+            vectors = []
+            for i in range(0, len(texts), 64):
+                vectors.extend(_ollama_embed(texts[i:i + 64]))
+            return model, vectors
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Ollama embeddings failed, using local embeddings: %s", exc)
+            return LOCAL_EMBED_MODEL, [local_embedding(t) for t in texts]
     try:
         from google.genai import types
         client = _get_client()
@@ -852,7 +1002,7 @@ def read_answer_sheet(subject_name: str, questions: list[dict], images: list[byt
     """Gemini reads photos of a handwritten answer sheet, transcribes each answer and suggests marks
     against the answer key. The teacher always verifies (AI only suggests)."""
     if is_mock():
-        raise AIServiceError("Reading handwriting needs the online AI (AI_MODE=gemini). "
+        raise AIServiceError("Reading handwriting needs a real AI model (Gemini, or a local Ollama vision model). "
                              "You can type the answers below and check them instead.")
     from google.genai import types
 
@@ -871,3 +1021,184 @@ def read_answer_sheet(subject_name: str, questions: list[dict], images: list[byt
     parts = [prompt] + [types.Part.from_bytes(data=b, mime_type="image/jpeg") for b in images]
     out: SheetReading = _call_json(parts, SheetReading, temperature=0.0, system=None, budget=100.0)
     return out
+
+
+# =========================================================================== Previous-paper import
+class ImportedQuestion(BaseModel):
+    text: str
+    type: str = "short"
+    marks: Optional[int] = None
+    unit_no: Optional[int] = None
+    co_code: Optional[str] = None
+    bloom_level: str = "Understand"
+    difficulty: str = "Medium"
+    options: Optional[list[str]] = None
+    correct_option: Optional[int] = None
+
+    _ints = field_validator("marks", "unit_no", "correct_option", mode="before")(classmethod(
+        lambda cls, v: _int_like(v)))
+
+
+class ImportedQuestionList(BaseModel):
+    questions: list[ImportedQuestion]
+
+
+def _clean_imported(items: list[ImportedQuestion], units: list[dict], cos: list[dict]) -> list[dict]:
+    valid_units = {u["unit_no"] for u in units}
+    valid_cos = {c["co_code"] for c in cos}
+    out = []
+    for q in items:
+        text = re.sub(r"\s+", " ", q.text or "").strip()
+        if len(text) < 6:
+            continue
+        qtype = (q.type or "short").lower()
+        qtype = qtype if qtype in ("mcq", "short", "long", "fill") else "short"
+        options = [o.strip() for o in (q.options or []) if o and o.strip()] or None
+        if qtype == "mcq" and (not options or len(options) < 2):
+            qtype, options = "short", None
+        marks = q.marks if q.marks and 0 < q.marks <= 100 else (1 if qtype in ("mcq", "fill") else 2)
+        unit_no = q.unit_no if q.unit_no in valid_units else None
+        co = (q.co_code or "").upper().replace(" ", "")
+        if co not in valid_cos:
+            co = f"CO{unit_no}" if unit_no and f"CO{unit_no}" in valid_cos else None
+        correct = q.correct_option if options and q.correct_option is not None \
+            and 0 <= q.correct_option < len(options) else None
+        out.append({"text": text, "type": qtype, "marks": int(marks), "unit_no": unit_no, "co_code": co,
+                    "bloom_level": _normalise_choice(q.bloom_level, BLOOMS, "Understand"),
+                    "difficulty": _normalise_choice(q.difficulty, DIFFS, "Medium"),
+                    "options": options if qtype == "mcq" else None, "correct_option": correct})
+    return out
+
+
+def split_paper_text(text: str) -> list[ImportedQuestion]:
+    """Offline splitter for a printed question paper: numbered lines become questions,
+    (a)-(d) options become MCQ options, and '(5 marks)' / '[5]' becomes the marks."""
+    q_start = re.compile(r"^(?:Q\.?\s*)?(\d{1,2})\s*[.)\]:-]\s*(.+)$", re.I)
+    opt_split = re.compile(r"\(\s*([a-d])\s*\)\s*", re.I)
+    marks_re = re.compile(r"[\(\[]\s*(\d{1,2})\s*(?:marks?|m)?\s*[\)\]]\s*$", re.I)
+    section_marks = re.compile(r"(\d{1,2})\s*(?:x|×|\*)\s*(\d{1,2})\s*=\s*\d+|carries\s+(\d{1,2})\s+marks?", re.I)
+    items: list[ImportedQuestion] = []
+    explicit: set[int] = set()
+    current: ImportedQuestion | None = None
+    default_marks = None
+
+    def add_options(q: ImportedQuestion, line: str) -> bool:
+        parts = opt_split.split(line)
+        if len(parts) < 3 or parts[0].strip():
+            return False
+        opts = [parts[k].strip() for k in range(2, len(parts), 2) if parts[k].strip()]
+        if not opts:
+            return False
+        q.options = (q.options or []) + opts
+        q.type = "mcq"
+        return True
+
+    for raw in (text or "").splitlines():
+        ln = raw.strip()
+        if not ln:
+            continue
+        if re.match(r"^(part|section)\s+[a-e]\b", ln, re.I):
+            m = section_marks.search(ln)
+            default_marks = int(m.group(2) or m.group(3)) if m else None
+            current = None
+            continue
+        m = section_marks.search(ln)
+        if m and len(ln) < 120 and not q_start.match(ln):
+            default_marks = int(m.group(2) or m.group(3))
+            continue
+        mq = q_start.match(ln)
+        if mq:
+            body = mq.group(2).strip()
+            current = ImportedQuestion(text=body, marks=default_marks)
+            # options written on the same line as the question
+            first_opt = opt_split.search(body)
+            if first_opt and first_opt.start() > 10 and len(opt_split.findall(body)) >= 2:
+                current.text = body[:first_opt.start()].strip()
+                add_options(current, body[first_opt.start():])
+            items.append(current)
+        elif current is not None and add_options(current, ln):
+            continue
+        elif current is not None and len(ln) < 300:
+            current.text = (current.text + " " + ln).strip()
+        else:
+            continue
+        if current is not None:
+            mk = marks_re.search(current.text)
+            if mk:
+                current.marks = int(mk.group(1))
+                current.text = marks_re.sub("", current.text).strip()
+                explicit.add(id(current))
+    for q in items:
+        if q.type != "mcq":
+            low = q.text.lower()
+            q.type = "fill" if "___" in q.text or "fill in" in low else (
+                "long" if (q.marks or 0) >= 5 or low.startswith(("explain in detail", "describe", "discuss"))
+                else "short")
+        _apply_mock_tags(q)
+    return items
+
+
+def _apply_mock_tags(q: ImportedQuestion) -> None:
+    c = _mock_classify(q.text, q.marks or 2)
+    q.bloom_level, q.difficulty = c.bloom_level, c.difficulty
+
+
+def _guess_unit(text: str, units: list[dict]) -> int | None:
+    words = set(_tokens(text))
+    best, best_score = None, 0
+    for u in units:
+        vocab = set(_tokens(" ".join([u["title"], *u.get("topics", [])])))
+        score = len(words & vocab)
+        if score > best_score:
+            best, best_score = u["unit_no"], score
+    return best
+
+
+def _merge_with_layout(ai_items: list[dict], text: str, units: list[dict], cos: list[dict]) -> list[dict]:
+    """Small local models often drop MCQ options or mis-read marks. The rule-based splitter is reliable for
+    the LAYOUT (text, options, marks, type), the AI for the TAGS (unit, CO, Bloom, difficulty): combine them."""
+    layout = _clean_imported(split_paper_text(text), units, cos)
+    if not layout:
+        return ai_items
+    key = lambda t: re.sub(r"[^a-z0-9]", "", t.lower())[:40]  # noqa: E731
+    by_key = {key(q["text"]): q for q in layout}
+    pairs = list(zip(ai_items, layout)) if len(layout) == len(ai_items) else \
+        [(a, by_key.get(key(a["text"]))) for a in ai_items]
+    out = []
+    for a, lay in pairs:
+        if lay:
+            a = {**a, "text": lay["text"], "type": lay["type"], "options": lay["options"],
+                 "correct_option": lay["correct_option"] if lay["options"] else None,
+                 "marks": lay["marks"] if lay["marks"] else a["marks"]}
+        out.append(a)
+    return out
+
+
+def extract_paper_questions(*, subject_name: str, units: list[dict], cos: list[dict], text: str = "",
+                            images: list[bytes] | None = None) -> tuple[list[dict], str]:
+    """Split a previous-year paper into tagged questions. Returns (questions, method)."""
+    syllabus = _fmt_syllabus(units)
+    co_txt = "\n".join(f"{c['co_code']}: {c['description']}" for c in cos)
+    if images and not is_mock():
+        from google.genai import types
+        prompt = READ_PAPER_PROMPT = prompts.READ_PAPER_IMAGES.format(  # noqa: F841
+            pages=len(images), subject_name=subject_name, syllabus=syllabus, cos=co_txt)
+        parts = [prompt] + [types.Part.from_bytes(data=b, mime_type="image/jpeg") for b in images]
+        out: ImportedQuestionList = _call_json(parts, ImportedQuestionList, temperature=0.0, budget=120.0)
+        return _clean_imported(out.questions, units, cos), "AI (photo)"
+    if images:
+        raise AIServiceError("Reading photos needs a real AI model. Upload a PDF/DOCX/TXT, or switch the AI engine.")
+    if not is_mock():
+        try:
+            out = _call_json(prompts.EXTRACT_PAPER_QUESTIONS.format(
+                subject_name=subject_name, syllabus=syllabus, cos=co_txt, text=text[:14000]),
+                ImportedQuestionList, temperature=0.0, budget=120.0)
+            cleaned = _clean_imported(out.questions, units, cos)
+            if cleaned:
+                return _merge_with_layout(cleaned, text, units, cos), "AI"
+        except AIServiceError as exc:
+            log.warning("AI paper import failed, using the offline splitter: %s", exc)
+    items = split_paper_text(text)
+    for q in items:
+        q.unit_no = q.unit_no or _guess_unit(q.text, units)
+    return _clean_imported(items, units, cos), "Offline splitter"

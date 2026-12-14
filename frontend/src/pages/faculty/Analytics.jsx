@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Bar, BarChart, CartesianGrid, Cell, Legend, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import api, { downloadFile } from "../../api/client";
 import SubjectSelect, { useSelectedSubject } from "../../components/SubjectSelect";
+import { ChartCard, ColumnChart, Legend, useVizTheme } from "../../components/charts";
 import { Btn, Empty, Loading, PageHeader, Stat, Tabs, useAction, useFetch } from "../../components/ui";
+import Icon from "../../components/Icon";
 
-const LEVEL_COLOR = ["#dc2626", "#f97316", "#eab308", "#16a34a"];
+const levelColor = (level, t) => [t.vizRamp0, t.vizRamp1, t.vizRamp2, t.vizRamp3][level] || t.vizRamp0;
 
 /** Module 12 (CO-PO attainment) + Module 14 (student performance analytics). */
 export default function Analytics() {
@@ -52,39 +53,23 @@ function Attainment({ q }) {
           <Btn className="btn-primary" busy={busy === "pdf"} onClick={async () => {
             const r = await run("pdf", () => api.post(`/analytics/attainment/export?${q}`), "Report generated");
             if (r) downloadFile(`/documents/${r.data.document_id}/download`, r.data.file_name);
-          }}>⇩ Attainment report (PDF)</Btn>
+          }}><Icon n="download" /> Attainment report (PDF)</Btn>
         </div>
       </div>
       <div className="grid g2">
-        <div className="card">
-          <div className="card-head"><h3>CO attainment (% of students reaching target)</h3></div>
-          <div className="card-body" style={{ height: 280 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.co_rows} margin={{ left: -18 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1e8dc" />
-                <XAxis dataKey="co_code" /><YAxis domain={[0, 100]} unit="%" /><Tooltip />
-                <ReferenceLine y={b3} stroke="#16a34a" strokeDasharray="4 4" label={{ value: "L3", fontSize: 11, position: "right" }} />
-                <ReferenceLine y={b1} stroke="#dc2626" strokeDasharray="4 4" label={{ value: "L1", fontSize: 11, position: "right" }} />
-                <Bar dataKey="attainment_percent" name="Attainment %" radius={[4, 4, 0, 0]}>
-                  {data.co_rows.map((r, i) => <Cell key={i} fill={LEVEL_COLOR[r.level]} />)}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-        <div className="card">
-          <div className="card-head"><h3>PO attainment (0–3)</h3></div>
-          <div className="card-body" style={{ height: 280 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.po_rows.map((r) => ({ ...r, value: r.attainment ?? 0 }))} margin={{ left: -18 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1e8dc" />
-                <XAxis dataKey="po_code" /><YAxis domain={[0, 3]} ticks={[0, 1, 2, 3]} /><Tooltip />
-                <Bar dataKey="value" name="PO attainment" fill="#c2410c" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
+        <ChartCard title="CO attainment" icon="target" tone="blue" sub={`% of students scoring at least ${data.target_percent}% in each CO · bar shade = attainment level`} height={260}
+          table={{ columns: ["CO", "Attainment", "Level"], rows: data.co_rows.map((r) => [r.co_code, `${r.attainment_percent}%`, r.assessed ? r.level : "Not assessed"]) }}>
+          <ColumnChart data={data.co_rows} x="co_code" y="attainment_percent" name="Attainment" unit="%" domain={[0, 100]}
+            ticks={[0, 25, 50, 75, 100]} colorOf={(r, t) => levelColor(r.level, t)}
+            refs={[{ value: b3, label: "Level 3", unit: "%" }, { value: b1, label: "Level 1", unit: "%" }]} />
+        </ChartCard>
+        <ChartCard title="PO attainment" icon="certificate" tone="orange" sub="Scale 0–3, through the CO–PO matrix" height={260}
+          table={{ columns: ["PO", "Attainment (0–3)"], rows: data.po_rows.map((r) => [r.po_code, r.attainment ?? "–"]) }}>
+          <ColumnChart data={data.po_rows.map((r) => ({ ...r, value: r.attainment ?? 0 }))} x="po_code" y="value" name="Attainment"
+            domain={[0, 3]} ticks={[0, 1, 2, 3]} valueLabels />
+        </ChartCard>
       </div>
+      <LevelKey bands={data.bands} />
       <div className="card">
         <div className="card-head"><h3>Course Outcome attainment</h3>
           <span className="small muted">Level 3 ≥ {b3}% · Level 2 ≥ {b2}% · Level 1 ≥ {b1}% of students</span></div>
@@ -110,6 +95,15 @@ function Attainment({ q }) {
   );
 }
 
+function LevelKey({ bands }) {
+  const t = useVizTheme();
+  const [b3, b2, b1] = bands;
+  return (
+    <Legend items={[{ label: `Level 0 · below ${b1}%`, color: t.vizRamp0 }, { label: `Level 1 · ${b1}%+`, color: t.vizRamp1 },
+      { label: `Level 2 · ${b2}%+`, color: t.vizRamp2 }, { label: `Level 3 · ${b3}%+`, color: t.vizRamp3 }]} />
+  );
+}
+
 function Performance({ q }) {
   const { data, loading } = useFetch(`/analytics/performance?${q}`);
   if (loading) return <Loading />;
@@ -123,18 +117,17 @@ function Performance({ q }) {
         <Stat label="May need support" value={data.needs_support.length} note={`Below ${data.support_threshold}%`} />
       </div>
       <div className="grid g2">
-        <div className="card">
-          <div className="card-head"><h3>Unit-wise and CO-wise class average</h3></div>
-          <div className="card-body" style={{ height: 260 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={[...data.unit_wise.map((u) => ({ name: `Unit ${u.unit_no}`, avg: u.average_percent })),
-                ...data.co_wise.map((c) => ({ name: c.co_code, avg: c.average_percent }))]} margin={{ left: -18 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1e8dc" />
-                <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} /><YAxis domain={[0, 100]} /><Tooltip /><Legend />
-                <Bar dataKey="avg" name="Average %" fill="#4d7c0f" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+        <div className="stack">
+          <ChartCard title="Class average by unit" icon="books" tone="teal" height={200}
+            table={{ columns: ["Unit", "Average %"], rows: data.unit_wise.map((u) => [`Unit ${u.unit_no}`, `${u.average_percent}%`]) }}>
+            <ColumnChart data={data.unit_wise.map((u) => ({ name: `Unit ${u.unit_no}`, avg: u.average_percent }))} x="name" y="avg"
+              name="Class average" unit="%" domain={[0, 100]} ticks={[0, 50, 100]} refs={[{ value: data.weak_threshold, label: "Weak", unit: "%" }]} />
+          </ChartCard>
+          <ChartCard title="Class average by Course Outcome" icon="ranking" tone="amber" height={200}
+            table={{ columns: ["CO", "Average %"], rows: data.co_wise.map((c) => [c.co_code, `${c.average_percent}%`]) }}>
+            <ColumnChart data={data.co_wise.map((c) => ({ name: c.co_code, avg: c.average_percent }))} x="name" y="avg"
+              name="Class average" unit="%" domain={[0, 100]} ticks={[0, 50, 100]} />
+          </ChartCard>
         </div>
         <div className="card">
           <div className="card-head"><h3>Weak topics</h3><span className="small muted">Class average below {data.weak_threshold}%</span></div>
@@ -142,7 +135,7 @@ function Performance({ q }) {
             {data.weak_topics.length ? data.weak_topics.map((t, i) => (
               <div key={i} className="mb">
                 <div className="row between small"><span>Unit {t.unit_no}: <b>{t.topic}</b></span><span>{t.average_percent}%</span></div>
-                <div className="progress mt-s"><div style={{ width: `${t.average_percent}%`, background: "#d97706" }} /></div>
+                <div className="meter mt-s"><div style={{ width: `${t.average_percent}%`, background: "var(--viz-warning)" }} /></div>
               </div>
             )) : <div className="alert alert-success">No weak topics. Every topic average is above the threshold.</div>}
           </div>

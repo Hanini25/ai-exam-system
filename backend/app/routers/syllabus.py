@@ -4,7 +4,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from sqlalchemy.orm import Session
+from ..odm import Session
 
 from ..auth.deps import STAFF, ensure_subject_access, require_role
 from ..config import settings

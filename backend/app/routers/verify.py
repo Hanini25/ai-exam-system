@@ -1,6 +1,6 @@
 """Module 19: Public QR verification page (no login). Never reveals any question."""
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from ..odm import Session
 
 from ..database import get_db
 from ..models import QuestionPaper

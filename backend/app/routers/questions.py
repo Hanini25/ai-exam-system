@@ -4,8 +4,8 @@ import csv
 import io
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from ..odm import or_
+from ..odm import Session
 
 from ..auth.deps import STAFF, ensure_subject_access, require_role
 from ..database import get_db

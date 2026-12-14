@@ -4,7 +4,7 @@ from __future__ import annotations
 import random
 from datetime import timedelta
 
-from sqlalchemy.orm import Session
+from ..odm import Session
 
 from ..models import Question, StudentAnswer, Test, TestAttempt
 from ..utils.time import utcnow
@@ -99,10 +99,10 @@ def max_marks(test: Test) -> float:
             total += sum(sorted(marks, reverse=True)[:n])
         return total
     from ..models import Question as Q
-    from sqlalchemy.orm import object_session
-    db = object_session(test)
+    from ..odm import Session
+    db = test._session or Session()
     ids = list(test.question_ids or [])
-    return float(sum(q.marks for q in db.query(Q).filter(Q.id.in_(ids or [0])))) if db else 0.0
+    return float(sum(q.marks for q in db.query(Q).filter(Q.id.in_(ids or [0]))))
 
 
 def section_info(test: Test) -> dict[int, dict]:

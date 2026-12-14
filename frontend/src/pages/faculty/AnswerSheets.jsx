@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import api, { errMsg } from "../../api/client";
 import { Btn, Empty, ErrorBox, Field, Loading, PageHeader, fmtDate, useAction, useConfirm, useFetch, useToast } from "../../components/ui";
+import Icon from "../../components/Icon";
 
 const STATUS = {
   ai_checked: ["b-amber", "AI checked – verify"],
@@ -85,12 +86,12 @@ function SheetHome() {
               </div>
               <Field label={`Answer sheet pages (${pages.length}/10)`} hint="Keep the page flat, in good light, and fill the frame. Add pages in order.">
                 <div className="row">
-                  <button className="btn" onClick={() => camRef.current.click()}>📷 Take photo</button>
-                  <button className="btn" onClick={() => galRef.current.click()}>🖼 Choose photos</button>
+                  <button className="btn" onClick={() => camRef.current.click()}><Icon n="camera" /> Take photo</button>
+                  <button className="btn" onClick={() => galRef.current.click()}><Icon n="image" /> Choose photos</button>
                   <button className="btn btn-ghost" title="Two sample pages written by 'Arun Kumar' for the Python Unit Test I paper" onClick={async () => {
                     const files = await Promise.all([1, 2].map(async (n) => { const b = await fetch(`/demo/sample_answer_sheet_page${n}.jpg`).then((r) => r.blob()); return new File([b], `sample${n}.jpg`, { type: "image/jpeg" }); }));
                     addFiles(files); setF({ register_no: "23CE007", student_name: "Arun Kumar" });
-                  }}>📎 Sample sheet</button>
+                  }}><Icon n="paperclip" /> Sample sheet</button>
                   <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
                   <input ref={galRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
                 </div>
@@ -105,7 +106,7 @@ function SheetHome() {
                           <span>P{i + 1}</span>
                           <button title="Move left" onClick={() => move(i, -1)}>‹</button>
                           <button title="Move right" onClick={() => move(i, 1)}>›</button>
-                          <button title="Remove" onClick={() => setPages(pages.filter((_, j) => j !== i))}>✕</button>
+                          <button title="Remove" onClick={() => setPages(pages.filter((_, j) => j !== i))}><Icon n="x" /></button>
                         </div>
                       </div>
                     ))}
@@ -114,7 +115,7 @@ function SheetHome() {
               </div>
               <div className="row mt">
                 <Btn className="btn-primary" busy={busy} disabled={!pages.length || !paperId} onClick={check}>
-                  {busy ? "AI is reading the handwriting…" : "✨ Check with AI"}
+                  {busy ? "AI is reading the handwriting…" : <><Icon n="ai" /> Check with AI</>}
                 </Btn>
                 <span className="small muted">Takes 20–60 seconds.</span>
               </div>
@@ -122,10 +123,10 @@ function SheetHome() {
             <div className="card card-pad">
               <b>How it works</b>
               <ol className="steps small">
-                <li>📷 Photograph each page of the student's booklet.</li>
-                <li>🤖 AI reads the handwriting and writes out each answer.</li>
-                <li>📝 It compares every answer with the approved answer key and suggests marks point by point.</li>
-                <li>✅ You correct anything, change marks and confirm. Nothing is final until you confirm.</li>
+                <li>Photograph each page of the student's booklet.</li>
+                <li>AI reads the handwriting and writes out each answer.</li>
+                <li>It compares every answer with the approved answer key and suggests marks point by point.</li>
+                <li>You correct anything, change marks and confirm. Nothing is final until you confirm.</li>
               </ol>
               {paper && <div className="stat-mini mt"><div><b>{rows.length}</b><span>sheets</span></div><div><b>{verified.length}</b><span>verified</span></div><div><b>{avg ?? "—"}</b><span>avg / {paper.total_marks}</span></div></div>}
             </div>
@@ -227,16 +228,16 @@ function SheetDetail({ id }) {
             {data.legibility && <div><div className="small muted">Handwriting</div><div><b style={{ textTransform: "capitalize" }}>{data.legibility}</b></div></div>}
           </div>
           <div className="row">
-            {dirty && <Btn busy={busy === "save"} onClick={() => save(false)}>💾 Save changes</Btn>}
-            <Btn busy={busy === "read"} onClick={async () => { const r = await run("read", () => api.post(`/scripts/${id}/read-again`)); if (r) { setData(r.data); setEdits({}); toast[r.data.status === "needs_typing" ? "error" : "success"](r.data.status === "needs_typing" ? "AI still busy – try again in a few minutes" : "Read again"); } }}>🔄 Read photos again</Btn>
-            <Btn className="btn-primary" busy={busy === "verify"} disabled={data.status === "needs_typing"} onClick={verify}>{data.status === "verified" ? "✓ Verified" : "✓ Confirm marks"}</Btn>
+            {dirty && <Btn busy={busy === "save"} onClick={() => save(false)}><Icon n="save" /> Save changes</Btn>}
+            <Btn busy={busy === "read"} onClick={async () => { const r = await run("read", () => api.post(`/scripts/${id}/read-again`)); if (r) { setData(r.data); setEdits({}); toast[r.data.status === "needs_typing" ? "error" : "success"](r.data.status === "needs_typing" ? "AI still busy – try again in a few minutes" : "Read again"); } }}><Icon n="refresh" /> Read photos again</Btn>
+            <Btn className="btn-primary" busy={busy === "verify"} disabled={data.status === "needs_typing"} onClick={verify}><Icon n="check" /> {data.status === "verified" ? "Verified" : "Confirm marks"}</Btn>
             <button className="btn btn-ghost" title="Delete" onClick={async () => {
               if (await confirm({ message: "Delete this answer sheet and its photos?", danger: true })) if (await run("del", () => api.delete(`/scripts/${id}`))) nav("/scripts");
-            }}>🗑</button>
+            }}><Icon n="trash" /></button>
           </div>
         </div>
         {data.status === "needs_typing" && <div className="alert alert-warn mt-s">{data.notes || "The AI could not read the photos right now."} The photos are saved. Press <b>Read photos again</b> later, or type the answers below and press <b>Check typed answers</b>.</div>}
-        {data.status !== "needs_typing" && data.notes && <div className="alert alert-info mt-s small">🤖 {data.notes}</div>}
+        {data.status !== "needs_typing" && data.notes && <div className="alert alert-info mt-s small"><Icon n="robot" /> <span>{data.notes}</span></div>}
         {data.status === "verified" && <div className="small muted mt-s">Confirmed by {data.verified_by} on {fmtDate(data.verified_at)}.</div>}
       </div>
 
@@ -250,7 +251,7 @@ function SheetDetail({ id }) {
           ))}
         </div>
         <div className="stack">
-          {data.status === "needs_typing" && <div className="row"><Btn className="btn-primary" busy={busy === "reall"} onClick={() => recheck(null)}>📝 Check typed answers</Btn></div>}
+          {data.status === "needs_typing" && <div className="row"><Btn className="btn-primary" busy={busy === "reall"} onClick={() => recheck(null)}><Icon n="review" /> Check typed answers</Btn></div>}
           {data.questions.map((q) => {
             const no = String(q.no);
             const a = data.answers[no] || {};
@@ -274,7 +275,7 @@ function SheetDetail({ id }) {
                     <tbody>{a.points.map((p, i) => <tr key={i}><td>{p.point}</td><td style={{ width: 80, textAlign: "right" }}><b>{p.awarded}</b> / {p.max}</td></tr>)}</tbody>
                   </table>
                 )}
-                {a.feedback && <div className="small muted mt-s">🤖 {a.feedback}</div>}
+                {a.feedback && <div className="small muted mt-s"><Icon n="robot" /> {a.feedback}</div>}
                 <div className="row between mt-s">
                   <div className="row" style={{ gap: 8 }}>
                     <span className="small muted">AI: <b>{a.ai_marks ?? "—"}</b></span>
@@ -283,9 +284,9 @@ function SheetDetail({ id }) {
                     <span className="small muted">/ {q.marks}</span>
                     {changed && <span className="badge b-purple">changed by you</span>}
                   </div>
-                  <Btn className="btn-sm" busy={busy === `re${q.no}`} onClick={() => recheck([q.no])}>↻ Re-mark this answer</Btn>
+                  <Btn className="btn-sm" busy={busy === `re${q.no}`} onClick={() => recheck([q.no])}><Icon n="refresh" /> Re-mark this answer</Btn>
                 </div>
-                <details className="mt-s"><summary className="link small">📘 Answer key</summary>
+                <details className="mt-s"><summary className="link small"><Icon n="bookAnswer" /> Answer key</summary>
                   <div className="answer-box model mt-s small">{q.model_answer || "No model answer"}</div>
                   <div className="small muted mt-s">{q.marking_points.map((p) => `${p.point} (${p.marks})`).join(" · ")}</div>
                 </details>
@@ -294,7 +295,7 @@ function SheetDetail({ id }) {
           })}
         </div>
       </div>
-      {dirty && <div className="sticky-submit"><span className="small">You have unsaved changes · total {liveTotal} / {data.total_marks}</span><Btn className="btn-primary" busy={busy === "save"} onClick={() => save(false)}>💾 Save</Btn></div>}
+      {dirty && <div className="sticky-submit"><span className="small">You have unsaved changes · total {liveTotal} / {data.total_marks}</span><Btn className="btn-primary" busy={busy === "save"} onClick={() => save(false)}><Icon n="save" /> Save</Btn></div>}
       {zoom && <div className="zoom-overlay" onClick={() => setZoom(null)}><img src={zoom} alt="Zoomed page" /><span>Tap anywhere to close</span></div>}
     </>
   );

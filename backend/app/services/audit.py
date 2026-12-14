@@ -2,7 +2,7 @@
 import json
 
 from fastapi import Request
-from sqlalchemy.orm import Session
+from ..odm import Session
 
 from ..models import AuditLog
 

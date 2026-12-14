@@ -3,35 +3,41 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import api, { errMsg } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import Chatbot from "./Chatbot";
+import NotificationBell from "./NotificationBell";
+import Icon from "./Icon";
+import ThemeToggle from "./ThemeToggle";
 import { Btn, Field, Modal, useToast } from "./ui";
 
 const MENUS = {
   admin: [
-    ["Overview", [["/", "▦", "Dashboard"]]],
-    ["Configuration", [["/admin/users", "👤", "Users"], ["/admin/academic", "🏛", "Academic setup"],
-      ["/subjects", "📚", "Subjects & syllabus"], ["/admin/templates", "📐", "Exam blueprints"],
-      ["/admin/settings", "⚙", "Settings"], ["/admin/database", "☁️", "Cloud database"]]],
-    ["Examinations", [["/questions", "❓", "Question bank"], ["/papers", "📄", "Question papers"],
-      ["/tests", "🖥", "Online tests"], ["/analytics", "📊", "CO-PO attainment"]]],
-    ["Security", [["/documents", "🔒", "Documents"], ["/admin/audit", "🧾", "Audit logs"]]],
+    ["Overview", [["/", "board", "Dashboard"]]],
+    ["Configuration", [["/admin/users", "student", "Users"], ["/admin/academic", "buildings", "Academic setup"],
+      ["/subjects", "books", "Subjects & syllabus"], ["/admin/templates", "blueprint", "Exam blueprints"],
+      ["/admin/settings", "gear", "Settings & AI engine"], ["/admin/database", "database", "Cloud database"]]],
+    ["Examinations", [["/questions", "archive", "Question bank"], ["/imports", "scan", "Import old papers"],
+      ["/papers", "scroll", "Question papers"], ["/tests", "exam", "Online tests"], ["/timetable", "calCheck", "Timetable & seating"],
+      ["/analytics", "chartUp", "CO-PO attainment"], ["/progress/class", "ranking", "Student progress"]]],
+    ["Security", [["/documents", "vault", "Documents"], ["/admin/audit", "clipboard", "Audit logs"]]],
   ],
   faculty: [
-    ["Overview", [["/", "▦", "Dashboard"]]],
-    ["Preparation", [["/subjects", "📚", "Subjects & syllabus"], ["/questions", "❓", "Question bank"],
-      ["/papers/generate", "✦", "Generate paper"], ["/papers", "📄", "My question papers"]]],
-    ["Assessment", [["/tests", "🖥", "Online tests"], ["/evaluation", "✔", "Evaluation"], ["/scripts", "📷", "Answer sheets (AI)"],
-      ["/analytics", "📊", "Attainment & analytics"]]],
-    ["Records", [["/documents", "🔒", "Documents"]]],
+    ["Overview", [["/", "board", "Dashboard"]]],
+    ["Preparation", [["/subjects", "books", "Subjects & syllabus"], ["/questions", "archive", "Question bank"],
+      ["/imports", "scan", "Import old papers"], ["/papers/generate", "ai", "Generate paper"], ["/papers", "scroll", "My question papers"]]],
+    ["Assessment", [["/tests", "exam", "Online tests"], ["/evaluation", "stamp", "Evaluation"], ["/scripts", "pen", "Answer sheets (AI)"],
+      ["/analytics", "chartUp", "Attainment & analytics"], ["/progress/class", "ranking", "Student progress"]]],
+    ["Records", [["/timetable", "calCheck", "Exam timetable"], ["/documents", "vault", "Documents"]]],
   ],
   reviewer: [
-    ["Overview", [["/", "▦", "Dashboard"]]],
-    ["Review", [["/papers?status=under_review", "📝", "Pending reviews"], ["/papers", "📄", "All papers"],
-      ["/questions", "❓", "Question bank"], ["/subjects", "📚", "Subjects & CO-PO"]]],
-    ["Reports", [["/analytics", "📊", "Attainment & analytics"], ["/documents", "🔒", "Documents"]]],
+    ["Overview", [["/", "board", "Dashboard"]]],
+    ["Review", [["/papers?status=under_review", "stamp", "Pending reviews"], ["/papers", "scroll", "All papers"],
+      ["/questions", "archive", "Question bank"], ["/subjects", "books", "Subjects & CO-PO"]]],
+    ["Exams", [["/timetable", "calCheck", "Timetable & seating"], ["/progress/class", "ranking", "Student progress"]]],
+    ["Reports", [["/analytics", "chartUp", "Attainment & analytics"], ["/documents", "vault", "Documents"]]],
   ],
   student: [
-    ["Overview", [["/", "▦", "Dashboard"]]],
-    ["Tests", [["/my/tests", "🖥", "My tests"], ["/my/practice", "🎯", "Practice"], ["/my/papers", "📄", "Question papers"], ["/my/results", "🏅", "My results"]]],
+    ["Overview", [["/", "board", "Dashboard"]]],
+    ["Tests", [["/my/tests", "exam", "My tests"], ["/my/practice", "pencil", "Practice"], ["/my/papers", "scroll", "Question papers"], ["/my/results", "certificate", "My results"]]],
+    ["Me", [["/progress", "trophy", "Progress & badges"], ["/my/exams", "calCheck", "Exam timetable & seat"]]],
   ],
 };
 
@@ -55,7 +61,7 @@ export default function Layout() {
       {drawer && <div className="drawer-back" onClick={() => setDrawer(false)} />}
       <aside className={`sidebar ${drawer ? "open" : ""}`}>
         <div className="brand">
-          <div className="brand-logo">AI</div>
+          <div className="brand-logo"><Icon n="pen" weight="fill" /></div>
           <div>
             <div className="brand-title">Smart Exam System</div>
             <div className="brand-sub">PTLCNPC · Computer Engg.</div>
@@ -66,44 +72,45 @@ export default function Layout() {
             <div key={group}>
               <div className="nav-group">{group}</div>
               {links.map(([to, ico, label]) => (
-                <NavLink key={to} to={to} end={to === "/" || to === "/papers"}>
-                  <span className="nav-ico">{ico}</span> {label}
+                <NavLink key={to} to={to} end={to === "/" || to === "/papers" || to === "/progress"}>
+                  {({ isActive }) => (<><span className="nav-ico"><Icon n={ico} weight={isActive ? "fill" : "duotone"} /></span> {label}</>)}
                 </NavLink>
               ))}
             </div>
           ))}
         </nav>
-        <div className="sidebar-foot">AI assists · Faculty decide</div>
+        <div className="sidebar-foot"><Icon n="shield" /> AI assists · Faculty decide</div>
       </aside>
       <div className="main">
         <header className="topbar">
-          <button className="menu-btn" aria-label="Open menu" onClick={() => setDrawer(true)}>☰</button>
+          <button className="menu-btn" aria-label="Open menu" onClick={() => setDrawer(true)}><Icon n="menu" /></button>
           {showBack && (
             <button className="back-btn" onClick={goBack} aria-label="Go back">
-              <span aria-hidden="true">‹</span><span className="back-label">Back</span>
+              <Icon n="back" /><span className="back-label">Back</span>
             </button>
           )}
           <div className="topbar-college">P.T. Lee Chengalvaraya Naicker Polytechnic College</div>
           <div className="topbar-app">AI Exam System</div>
           <div className="topbar-right" style={{ position: "relative" }}>
-            <div className="user-chip" onClick={() => setMenuOpen((v) => !v)}>
+            <ThemeToggle />
+            <NotificationBell />
+            <button type="button" className="user-chip" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
               <div className="avatar">{initials}</div>
               <div>
                 <div className="user-name">{user.name}</div>
                 <div className="user-role">{user.role === "reviewer" ? "Reviewer / HOD" : user.role}</div>
               </div>
-            </div>
+            </button>
             {menuOpen && <div className="menu-backdrop" onClick={() => setMenuOpen(false)} />}
             {menuOpen && (
-              <div className="card" style={{ position: "absolute", right: 0, top: 48, width: 200, padding: 6, zIndex: 31 }}
-                onMouseLeave={() => setMenuOpen(false)}>
-                <button className="btn btn-ghost" style={{ width: "100%", justifyContent: "flex-start" }}
-                  onClick={() => { setPwOpen(true); setMenuOpen(false); }}>🔑 Change password</button>
+              <div className="card user-menu" role="menu" onMouseLeave={() => setMenuOpen(false)}>
+                <button className="btn btn-ghost" role="menuitem" onClick={() => { setPwOpen(true); setMenuOpen(false); }}>
+                  <Icon n="key" /> Change password</button>
                 {/^(localhost|127\.|192\.168\.|10\.|172\.)/.test(window.location.hostname) && (
-                  <button className="btn btn-ghost" style={{ width: "100%", justifyContent: "flex-start" }}
-                    onClick={() => { setPhoneOpen(true); setMenuOpen(false); }}>📱 Open on phone</button>)}
-                <button className="btn btn-ghost" style={{ width: "100%", justifyContent: "flex-start" }}
-                  onClick={async () => { await logout(); nav("/login"); }}>↩ Log out</button>
+                  <button className="btn btn-ghost" role="menuitem" onClick={() => { setPhoneOpen(true); setMenuOpen(false); }}>
+                    <Icon n="phone" /> Open on phone</button>)}
+                <button className="btn btn-ghost" role="menuitem" onClick={async () => { await logout(); nav("/login"); }}>
+                  <Icon n="logout" /> Log out</button>
               </div>
             )}
           </div>
@@ -134,16 +141,16 @@ function PhoneLink({ onClose }) {
         <div style={{ textAlign: "center" }}>
           {d.public_url ? (
             <>
-              <div className="badge b-green">🌍 Works on ANY network (mobile data, any Wi-Fi)</div>
+              <div className="badge b-green">Works on any network (mobile data, any Wi-Fi)</div>
               <p>Scan with the phone camera:</p>
               <img src={d.public_qr} alt="QR code – internet link" style={{ width: 210, height: 210, imageRendering: "pixelated" }} />
               <p style={{ wordBreak: "break-all" }}><b>{d.public_url}</b></p>
               <p className="small muted">Works while this Mac is on and connected to the internet. The link changes when the Mac restarts – open this window again for the new one.</p>
             </>
-          ) : <div className="alert alert-info small">The internet link is starting… close and open this window again in a few seconds. (Same-Wi-Fi link below.)</div>}
+          ) : <div className="alert alert-info small">No internet link is running, so the phone must be on the <b>same Wi-Fi</b> as this Mac. Scan the code below.</div>}
           {d.url && (
             <details className="mt-s" open={!d.public_url}>
-              <summary className="link small">📶 Same Wi-Fi link (faster)</summary>
+              <summary className="link small"><Icon n="wifi" /> Same Wi-Fi link (faster)</summary>
               <img src={d.qr} alt="QR code – Wi-Fi link" style={{ width: 150, height: 150, imageRendering: "pixelated" }} />
               <div><b>{d.url}</b></div>
             </details>

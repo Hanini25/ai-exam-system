@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import api, { downloadFile } from "../../api/client";
 import { Empty, fmtDate, Loading, PageHeader, useAction, useConfirm, useFetch } from "../../components/ui";
 import { useAuth } from "../../context/AuthContext";
+import Icon from "../../components/Icon";
 
 const KIND = { paper: "Question paper", answer_key: "Answer key", copo_report: "CO–PO report", attainment: "Attainment report" };
 
@@ -25,7 +26,7 @@ export default function Documents() {
                 <td className="small">{d.paper_id ? <Link to={`/papers/${d.paper_id}`}>{d.subject_code} · {d.exam_name} · Set {d.set_label} (v{d.paper_version})</Link> : "-"}</td>
                 <td>{d.fmt.toUpperCase()}</td><td className="small">{d.created_by}</td><td className="small muted">{fmtDate(d.created_at)}</td>
                 <td className="nowrap">
-                  <button className="btn btn-xs" onClick={() => run("dl", () => downloadFile(`/documents/${d.id}/download`, d.file_name))}>⇩ Download</button>{" "}
+                  <button className="btn btn-xs" onClick={() => run("dl", () => downloadFile(`/documents/${d.id}/download`, d.file_name))}><Icon n="download" /> Download</button>{" "}
                   {user.role === "admin" && <button className="btn btn-xs btn-danger" onClick={async () => {
                     if (await confirm({ message: `Delete ${d.file_name}?`, danger: true })) if (await run("d", () => api.delete(`/documents/${d.id}`), "Deleted")) reload();
                   }}>Delete</button>}

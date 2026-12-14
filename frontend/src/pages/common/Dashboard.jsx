@@ -1,36 +1,48 @@
 import { Link } from "react-router-dom";
-import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis,
-  YAxis } from "recharts";
+import { BarList, BLOOM_ORDER, bloomColor, catColors, ChartCard, ColumnChart, DIFF_COLOR, DIFF_ORDER, DonutChart, inOrder, Legend, TrendChart,
+  useVizTheme } from "../../components/charts";
 import { ErrorBox, fmtDate, Loading, PageHeader, Stat, StatusBadge, useFetch } from "../../components/ui";
 import { useAuth } from "../../context/AuthContext";
+import Icon from "../../components/Icon";
 
 /** "R. Lakshmi" -> "Lakshmi": skip initials so the greeting uses the real name. */
 const firstName = (name) => (/administrator/i.test(name) ? "Admin" : name.split(" ").find((p) => p.replace(".", "").length > 1) || name);
 
-const COLORS = ["#9f1239", "#15803d", "#d97706", "#b91c1c", "#c2410c", "#4d7c0f"];
-const STATUS_COLORS = { draft: "#a8a29e", under_review: "#d97706", approved: "#15803d", rejected: "#b91c1c" };
+const STATUS_LABEL = { draft: "Draft", under_review: "Under review", approved: "Approved", rejected: "Rejected" };
+const STATUS_ICON = { draft: "edit", under_review: "hourglass", approved: "checkCircle", rejected: "xCircle" };
+const tableOf = (rows, a = "label", b = "count", head = ["Category", "Count"]) => ({ columns: head, rows: rows.map((r) => [r[a], r[b]]) });
+const shortDate = (d) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
-function ChartCard({ title, children, height = 240 }) {
-  return (
-    <div className="card">
-      <div className="card-head"><h3>{title}</h3></div>
-      <div className="card-body" style={{ height }}>{children}</div>
-    </div>
-  );
+/** Papers by status: a donut of the four states, each with its status colour, icon, number and share. */
+function StatusDonut({ rows }) {
+  const order = ["draft", "under_review", "approved", "rejected"];
+  const by = Object.fromEntries(rows.map((r) => [r.status, r.count]));
+  const data = order.map((k) => ({ status: k, label: STATUS_LABEL[k], count: by[k] || 0 }))
+    .concat(rows.filter((r) => !order.includes(r.status)).map((r) => ({ ...r, label: r.status })));
+  const colorOf = (d, t) => ({ draft: t.vizNeutral, under_review: t.vizWarning, approved: t.vizGood, rejected: t.vizCritical }[d.status] || t.viz1);
+  return <DonutChart data={data} colorOf={colorOf} iconOf={(d) => STATUS_ICON[d.status] || "file"} centerLabel="papers" name="Papers" />;
 }
 
-function SimpleBar({ data, x = "label", y = "count", color = "#9f1239" }) {
-  return (
-    <ResponsiveContainer width="100%" height="100%">
-      <BarChart data={data} margin={{ left: -18, right: 8 }}>
-        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1e8dc" />
-        <XAxis dataKey={x} tick={{ fontSize: 12 }} interval={0} />
-        <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-        <Tooltip />
-        <Bar dataKey={y} fill={color} radius={[4, 4, 0, 0]} />
-      </BarChart>
-    </ResponsiveContainer>
-  );
+/** Colour each unit bar by its subject when there are at most four subjects (fixed order, never cycled). */
+const subjectOf = (label) => String(label).trim().split(/\s+/)[0];
+
+function UnitChart({ rows }) {
+  const t = useVizTheme();
+  const subjects = [...new Set(rows.map((r) => subjectOf(r.label)))];
+  const many = subjects.length > 4;
+  const colorOf = (d, tt) => (many ? tt.viz1 : catColors(tt)[subjects.indexOf(subjectOf(d.label))]);
+  return { chart: <BarList data={rows} label="label" y="count" name="Questions" labelWidth={124} colorOf={colorOf} />,
+    legend: !many && subjects.length > 1 ? <Legend items={subjects.map((s, i) => ({ label: s, color: catColors(t)[i] }))} /> : null };
+}
+
+function BloomLegend() {
+  const t = useVizTheme();
+  return <Legend items={[{ label: "Lower-order thinking", color: t.vizLower }, { label: "Higher-order thinking", color: t.vizHigher }]} />;
+}
+
+function TargetLegend() {
+  const t = useVizTheme();
+  return <Legend items={[{ label: "Met target", color: t.vizGood }, { label: "Below target", color: t.vizWarning }]} />;
 }
 
 export default function Dashboard() {
@@ -50,7 +62,7 @@ function StaffDash({ data, user }) {
       <PageHeader title={`Welcome, ${firstName(user.name)}`}
         sub={user.role === "admin" ? "Institution overview" : user.role === "reviewer"
           ? "Papers waiting for your review and academic reports" : "Your examination preparation at a glance"}>
-        {user.role === "faculty" && <Link className="btn btn-ai" to="/papers/generate">✦ Generate question paper</Link>}
+        {user.role === "faculty" && <Link className="btn btn-ai" to="/papers/generate"><Icon n="ai" /> Generate question paper</Link>}
       </PageHeader>
       <div className="grid g4">
         <Stat label="Question bank" value={qb.total} note={`${qb.drafts} draft(s) awaiting review`} />
@@ -61,34 +73,25 @@ function StaffDash({ data, user }) {
       </div>
 
       <div className="grid g3 mt">
-        <ChartCard title="Question papers by status">
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
-              <Pie data={data.papers_by_status.filter((s) => s.count)} dataKey="count" nameKey="status" innerRadius={50}
-                outerRadius={80} paddingAngle={2} label={({ status, count }) => `${status.replace("_", " ")} (${count})`}>
-                {data.papers_by_status.filter((s) => s.count).map((s) => <Cell key={s.status} fill={STATUS_COLORS[s.status]} />)}
-              </Pie>
-              <Tooltip />
-            </PieChart>
-          </ResponsiveContainer>
+        <ChartCard title="Question papers by status" sub="Where every paper is in the approval workflow" icon="stamp" tone="green"
+          height={190} table={{ columns: ["Status", "Papers"], rows: data.papers_by_status.map((r) => [STATUS_LABEL[r.status] || r.status, r.count]) }}>
+          <StatusDonut rows={data.papers_by_status} />
         </ChartCard>
-        <ChartCard title="Questions by difficulty"><SimpleBar data={qb.by_difficulty} color="#d97706" /></ChartCard>
-        <ChartCard title="Questions by Bloom's level"><SimpleBar data={qb.by_bloom} color="#4d7c0f" /></ChartCard>
+        <ChartCard title="Questions by difficulty" sub="Number of questions in the bank" icon="barbell" tone="teal" table={tableOf(inOrder(qb.by_difficulty, DIFF_ORDER), "label", "count", ["Difficulty", "Questions"])}>
+          <ColumnChart data={inOrder(qb.by_difficulty, DIFF_ORDER)} x="label" y="count" name="Questions" valueLabels
+            colorOf={(d, t) => DIFF_COLOR(t)[d.label] || t.viz1} />
+        </ChartCard>
+        <ChartCard title="Questions by Bloom's level" sub="Lower-order → higher-order thinking" icon="brain" tone="orange" footer={<BloomLegend />} table={tableOf(inOrder(qb.by_bloom, BLOOM_ORDER), "label", "count", ["Bloom's level", "Questions"])}>
+          <BarList data={inOrder(qb.by_bloom, BLOOM_ORDER)} label="label" y="count" name="Questions" labelWidth={92}
+            colorOf={(d, t) => bloomColor(t, d.label)} />
+        </ChartCard>
       </div>
 
       <div className="grid g2 mt">
-        <ChartCard title="Question bank by unit"><SimpleBar data={qb.by_unit} /></ChartCard>
+        <UnitCard rows={qb.by_unit} />
         {user.role === "admin" ? (
-          <ChartCard title="System activity (last 14 days)">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={data.activity} margin={{ left: -18, right: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1e8dc" />
-                <XAxis dataKey="date" tick={{ fontSize: 11 }} tickFormatter={(d) => d.slice(5)} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-                <Tooltip />
-                <Line type="monotone" dataKey="count" stroke="#9f1239" strokeWidth={2} dot={false} />
-              </LineChart>
-            </ResponsiveContainer>
+          <ChartCard title="System activity" sub="Actions per day, last 14 days" icon="chartUp" tone="teal" table={{ columns: ["Date", "Actions"], rows: data.activity.map((a) => [a.date, a.count]) }}>
+            <TrendChart data={data.activity} x="date" y="count" name="Actions" tickFormatter={shortDate} labelOf={(r) => shortDate(r.date)} />
           </ChartCard>
         ) : (
           <div className="card">
@@ -108,7 +111,10 @@ function StaffDash({ data, user }) {
 
       {user.role === "admin" && (
         <div className="grid g2 mt">
-          <ChartCard title="Users by role" height={220}><SimpleBar data={data.users_by_role} color="#c2410c" /></ChartCard>
+          <ChartCard title="Users by role" sub="Everyone who can sign in" icon="users" tone="amber" height={200}
+            table={tableOf(data.users_by_role, "label", "count", ["Role", "Users"])}>
+            <DonutChart data={[...data.users_by_role].sort((a, b) => b.count - a.count)} centerLabel="users" name="Users" />
+          </ChartCard>
           <div className="card">
             <div className="card-head"><h3>Recent activity</h3><Link to="/admin/audit" className="small">Audit log</Link></div>
             <table className="table"><tbody>
@@ -155,18 +161,13 @@ function StudentDash({ data, user }) {
             </tbody></table>
           ) : <div className="empty">No tests right now. Try the <Link to="/my/practice">practice</Link> section.</div>}
         </div>
-        <ChartCard title="My Course Outcome performance (%)">
-          {perf.co_wise.length ? (
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={perf.co_wise} margin={{ left: -18 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1e8dc" />
-                <XAxis dataKey="co_code" /><YAxis domain={[0, 100]} /><Tooltip />
-                <Bar dataKey="average_percent" radius={[4, 4, 0, 0]}>
-                  {perf.co_wise.map((c, i) => <Cell key={i} fill={c.average_percent >= 60 ? COLORS[1] : COLORS[2]} />)}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          ) : <div className="empty">Results will appear after faculty release them.</div>}
+        <ChartCard title="My Course Outcome performance" sub={`Average score per CO · target ${perf.target_percent ?? 60}%`} icon="target"
+          tone="green" footer={<TargetLegend />}
+          empty={!perf.co_wise.length && "Results will appear after faculty release them."}
+          table={{ columns: ["CO", "Average %"], rows: perf.co_wise.map((c) => [c.co_code, `${c.average_percent}%`]) }}>
+          <ColumnChart data={perf.co_wise} x="co_code" y="average_percent" name="Average" unit="%" domain={[0, 100]} ticks={[0, 25, 50, 75, 100]}
+            refs={[{ value: perf.target_percent ?? 60, label: "Target", unit: "%" }]} valueLabels
+            colorOf={(d, t) => (d.average_percent >= (perf.target_percent ?? 60) ? t.vizGood : t.vizWarning)} />
         </ChartCard>
       </div>
       {perf.weak_topics.length > 0 && (
@@ -178,5 +179,16 @@ function StudentDash({ data, user }) {
         </div>
       )}
     </>
+  );
+}
+
+function UnitCard({ rows }) {
+  const { chart, legend } = UnitChart({ rows });
+  return (
+    <ChartCard title="Question bank by unit" sub="Subject code and unit" icon="books" tone="blue" footer={legend}
+      height={Math.min(420, Math.max(200, rows.length * 30 + 20))}
+      table={tableOf(rows, "label", "count", ["Subject · unit", "Questions"])} empty={!rows.length && "No questions yet."}>
+      {chart}
+    </ChartCard>
   );
 }

@@ -3,7 +3,7 @@
 Safe to run any time: existing data is kept, subjects that already exist are skipped.
     python add_subjects.py
 """
-from app.database import Base, SessionLocal, engine
+from app.database import SessionLocal, ensure_indexes
 from app.models import (CoPoMatrix, CourseOutcome, Department, Programme, ProgrammeOutcome, Semester, Subject,
                         Topic, Unit)
 from seed_subjects import DEFAULT_MATRIX, PYTHON_OFFICIAL, S
@@ -57,7 +57,7 @@ def add_all(db) -> int:
 
 
 if __name__ == "__main__":
-    Base.metadata.create_all(engine)
+    ensure_indexes()
     session = SessionLocal()
     try:
         n = add_all(session)

@@ -28,6 +28,11 @@ import PracticePaper from "./pages/student/PracticePaper";
 import MyPapers from "./pages/student/MyPapers";
 import AnswerSheets from "./pages/faculty/AnswerSheets";
 import TakeTest from "./pages/student/TakeTest";
+import Imports from "./pages/faculty/Imports";
+import Timetable from "./pages/faculty/Timetable";
+import ClassProgress from "./pages/faculty/ClassProgress";
+import Progress from "./pages/student/Progress";
+import MyExams from "./pages/student/MyExams";
 
 function RequireAuth({ roles, children }) {
   const { user, checking } = useAuth();
@@ -69,6 +74,12 @@ export default function App() {
         <Route path="/scripts/:id" element={<RequireAuth roles={STAFF}><AnswerSheets /></RequireAuth>} />
         <Route path="/analytics" element={<RequireAuth roles={STAFF}><Analytics /></RequireAuth>} />
         <Route path="/documents" element={<RequireAuth roles={STAFF}><Documents /></RequireAuth>} />
+        <Route path="/imports" element={<RequireAuth roles={EDITORS}><Imports /></RequireAuth>} />
+        <Route path="/imports/:id" element={<RequireAuth roles={EDITORS}><Imports /></RequireAuth>} />
+        <Route path="/timetable" element={<RequireAuth roles={STAFF}><Timetable /></RequireAuth>} />
+        <Route path="/timetable/:id" element={<RequireAuth roles={STAFF}><Timetable /></RequireAuth>} />
+        <Route path="/progress/class" element={<RequireAuth roles={STAFF}><ClassProgress /></RequireAuth>} />
+        <Route path="/progress/students/:id" element={<RequireAuth roles={STAFF}><Progress /></RequireAuth>} />
         {/* student */}
         <Route path="/my/tests" element={<RequireAuth roles={["student"]}><MyTests /></RequireAuth>} />
         <Route path="/my/tests/:id" element={<RequireAuth roles={["student"]}><TakeTest /></RequireAuth>} />
@@ -76,6 +87,8 @@ export default function App() {
         <Route path="/my/practice/:id" element={<RequireAuth roles={["student"]}><PracticePaper /></RequireAuth>} />
         <Route path="/my/papers" element={<RequireAuth roles={["student"]}><MyPapers /></RequireAuth>} />
         <Route path="/my/results" element={<RequireAuth roles={["student"]}><MyResults /></RequireAuth>} />
+        <Route path="/my/exams" element={<RequireAuth roles={["student"]}><MyExams /></RequireAuth>} />
+        <Route path="/progress" element={<RequireAuth roles={["student"]}><Progress /></RequireAuth>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

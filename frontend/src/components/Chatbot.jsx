@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import api, { errMsg } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { Spinner } from "./ui";
+import Icon from "./Icon";
 
 /** Module 20: chatbot with voice search (Web Speech API, Indian English). */
 export default function Chatbot() {
@@ -88,7 +89,7 @@ export default function Chatbot() {
   return (
     <>
       {!open && (
-        <button className="chat-fab" title="Smart search assistant" onClick={() => setOpen(true)}>✦</button>
+        <button className="chat-fab" title="Smart search assistant" aria-label="Open smart search assistant" onClick={() => setOpen(true)}><Icon n="chat" weight="fill" /></button>
       )}
       {open && <div className="chat-backdrop" onClick={closeChat} />}
       {open && (
@@ -98,7 +99,7 @@ export default function Chatbot() {
               <div className="bold">Smart Search Assistant</div>
               <div className="small muted">Searches only data you are allowed to see</div>
             </div>
-            <button className="chat-close" onClick={closeChat} aria-label="Close assistant">✕ Close</button>
+            <button className="chat-close" onClick={closeChat} aria-label="Close assistant"><Icon n="x" /> Close</button>
           </div>
           <div className="chat-body" ref={bodyRef}>
             {msgs.map((m, i) => (
@@ -120,8 +121,8 @@ export default function Chatbot() {
           </div>
           <div className="chat-input">
             {SpeechRec && (
-              <button className={`btn icon-btn mic ${listening ? "on" : ""}`} title="Voice search" onClick={toggleMic}>
-                🎤
+              <button className={`btn icon-btn mic ${listening ? "on" : ""}`} title="Voice search" aria-label="Voice search" aria-pressed={listening} onClick={toggleMic}>
+                <Icon n="mic" />
               </button>
             )}
             <input className="input" placeholder={listening ? "Listening…" : "Type your question…"} value={text}

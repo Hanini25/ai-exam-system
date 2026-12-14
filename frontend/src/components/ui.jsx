@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import api, { errMsg } from "../api/client";
+import Icon from "./Icon";
 
 /* ------------------------------------------------------------------ toasts */
 const ToastCtx = createContext(null);
@@ -132,6 +133,7 @@ export function ErrorBox({ error, onRetry }) {
 export function Empty({ title = "Nothing here yet", children }) {
   return (
     <div className="empty">
+      <Icon n="notepad" className="empty-ico" />
       <div className="empty-title">{title}</div>
       {children && <div>{children}</div>}
     </div>
@@ -157,7 +159,7 @@ export function Modal({ title, children, footer, onClose, size }) {
       <div className={`modal ${size === "lg" ? "modal-lg" : ""}`} role="dialog" aria-modal="true">
         <div className="modal-head">
           <h2>{title}</h2>
-          <button className="btn btn-ghost icon-btn" onClick={onClose} aria-label="Close">✕</button>
+          <button className="btn btn-ghost icon-btn" onClick={onClose} aria-label="Close"><Icon n="x" /></button>
         </div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
@@ -232,8 +234,11 @@ const STATUS = {
   in_progress: ["In progress", "b-blue"], open: ["Open", "b-green"], upcoming: ["Upcoming", "b-blue"],
   closed: ["Closed", ""], pending: ["Pending", "b-amber"],
 };
+// Paper / script states are shown as an examiner's rubber stamp; live states (open, upcoming ...) as tags.
+const STAMPED = new Set(["draft", "under_review", "approved", "rejected", "submitted", "evaluated"]);
 export function StatusBadge({ status }) {
   const [label, cls] = STATUS[status] || [status, ""];
+  if (STAMPED.has(status)) return <span className={`stamp st-${status}`}>{label}</span>;
   return <span className={`badge ${cls}`}>{label}</span>;
 }
 
@@ -241,7 +246,7 @@ const DIFF = { Easy: "b-green", Medium: "b-amber", Hard: "b-red" };
 export const DiffBadge = ({ value }) => <span className={`badge ${DIFF[value] || ""}`}>{value}</span>;
 export const BloomBadge = ({ value }) => <span className="badge b-cyan">{value}</span>;
 export const SourceBadge = ({ value }) =>
-  value === "AI" ? <span className="badge b-purple">✦ AI</span> : <span className="badge">{value}</span>;
+  value === "AI" ? <span className="badge b-purple"><Icon n="ai" /> AI</span> : <span className="badge">{value}</span>;
 export const TypeLabel = { mcq: "MCQ", short: "Short", long: "Long", fill: "Fill-in" };
 
 /* ------------------------------------------------------------------ question view */

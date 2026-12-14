@@ -10,7 +10,7 @@ import uuid
 from collections import Counter
 
 from fastapi import HTTPException
-from sqlalchemy.orm import Session
+from ..odm import Session
 
 from ..models import (AnswerKey, CourseOutcome, ExamTemplate, PaperQuestion, PaperVersion, Question,
                       QuestionPaper, Subject, Topic, Unit, User)
@@ -97,12 +97,14 @@ def assert_editable(paper: QuestionPaper, user: User) -> None:
 
 def question_locked(db: Session, question_id: int) -> str | None:
     """A question used in a paper that is under review or approved cannot be edited."""
-    row = (db.query(QuestionPaper.exam_name, QuestionPaper.set_label, QuestionPaper.status)
-           .join(PaperQuestion, PaperQuestion.paper_id == QuestionPaper.id)
-           .filter(PaperQuestion.question_id == question_id,
-                   QuestionPaper.status.in_(["approved", "under_review"])).first())
+    paper_ids = [pid for (pid,) in db.query(PaperQuestion).filter(PaperQuestion.question_id == question_id)
+                 .values("paper_id")]
+    row = (db.query(QuestionPaper).filter(QuestionPaper.id.in_(paper_ids),
+                                          QuestionPaper.status.in_(["approved", "under_review"])).first()
+           if paper_ids else None)
     if row:
-        return f"Used in '{row[0]}' (Set {row[1]}), which is {row[2].replace('_', ' ')}. Duplicate it instead."
+        return (f"Used in '{row.exam_name}' (Set {row.set_label}), which is {row.status.replace('_', ' ')}. "
+                "Duplicate it instead.")
     return None
 
 

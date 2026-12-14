@@ -4,7 +4,7 @@ import re
 from collections import Counter
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy.orm import Session
+from ..odm import Session
 
 from ..auth.deps import STAFF, ensure_subject_access, require_role
 from ..config import settings
@@ -17,6 +17,7 @@ from ..services import export_service, paper_service, qr_service, settings_servi
 from ..services import gemini_service as ai
 from ..services import blobstore
 from ..services.audit import log_action
+from ..utils.queries import department_subject_ids
 from ..utils.time import iso, utcnow
 
 router = APIRouter(prefix="/api/papers", tags=["Question papers"])
@@ -54,9 +55,9 @@ def _detail(db: Session, p: QuestionPaper) -> dict:
 @router.get("")
 def list_papers(status: str | None = None, subject_id: int | None = None, db: Session = Depends(get_db),
                 user: User = Depends(staff)):
-    q = db.query(QuestionPaper).join(Subject, Subject.id == QuestionPaper.subject_id)
+    q = db.query(QuestionPaper)
     if user.role != "admin" and user.department_id:
-        q = q.filter(Subject.department_id == user.department_id)
+        q = q.filter(QuestionPaper.subject_id.in_(department_subject_ids(db, user.department_id)))
     if status:
         q = q.filter(QuestionPaper.status == status)
     if subject_id:
@@ -310,6 +311,10 @@ def submit_for_review(paper_id: int, data: SubmitIn, request: Request, db: Sessi
                     "failed": [c["label"] for c in result["checks"] if c["status"] == "fail"]}, request,
                    commit=False)
     p.status = "under_review"
+    from ..services.notify import notify, staff_ids
+    notify(db, staff_ids(db, ("reviewer", "admin"), p.subject.department_id), "review",
+           f"Paper to review: {p.exam_name} (Set {p.set_label})",
+           f"{p.subject.code} - {p.subject.name}, submitted by {user.name}.", f"/papers/{p.id}", exclude=user.id)
     _comment(db, p, user, "Submitted for review" + (f" (override: {p.validation_override})"
                                                     if not result["passed"] else ""), "submit")
     paper_service.save_version(db, p, user, "Submitted for review")
@@ -343,6 +348,9 @@ def approve(paper_id: int, request: Request, data: CommentIn | None = None, db: 
     snapshot = paper_service.paper_snapshot(p)
     p.content_hash = qr_service.content_hash(snapshot)
     _comment(db, p, user, (data.comment if data else None) or "Approved", "approve")
+    from ..services.notify import notify
+    notify(db, [p.created_by], "approved", f"Approved: {p.exam_name} (Set {p.set_label})",
+           f"{user.name} approved the paper. You can now export it and schedule tests.", f"/papers/{p.id}")
     paper_service.save_version(db, p, user, "Approved")
     db.commit()
     log_action(db, user.id, "approve_paper", "paper", p.id, {"hash": p.content_hash}, request)
@@ -357,6 +365,9 @@ def reject(paper_id: int, data: CommentIn, request: Request, db: Session = Depen
         raise HTTPException(409, "Only papers under review can be rejected")
     p.status = "rejected"
     _comment(db, p, user, data.comment, "reject")
+    from ..services.notify import notify
+    notify(db, [p.created_by], "rejected", f"Changes requested: {p.exam_name} (Set {p.set_label})",
+           f"{user.name}: {data.comment[:300]}", f"/papers/{p.id}")
     paper_service.save_version(db, p, user, "Rejected: " + data.comment[:200])
     db.commit()
     log_action(db, user.id, "reject_paper", "paper", p.id, {"reason": data.comment}, request)

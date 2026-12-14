@@ -1,10 +1,5 @@
 """Question bank and answer keys."""
-from datetime import datetime
-
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text
-from sqlalchemy.orm import Mapped, mapped_column, relationship
-
-from ..database import Base
+from ..odm import Document, Field, relationship
 from ..utils.time import utcnow
 
 QUESTION_TYPES = ("mcq", "short", "long", "fill")
@@ -12,45 +7,45 @@ DIFFICULTIES = ("Easy", "Medium", "Hard")
 BLOOM_LEVELS = ("Remember", "Understand", "Apply", "Analyze", "Evaluate", "Create")
 
 
-class Question(Base):
-    __tablename__ = "questions"
+class Question(Document):
+    __collection__ = "questions"
+    __indexes__ = [(["subject_id", "status", "type", "marks"], {})]
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    subject_id: Mapped[int] = mapped_column(ForeignKey("subjects.id"), index=True)
-    unit_id: Mapped[int | None] = mapped_column(ForeignKey("units.id"), nullable=True, index=True)
-    topic_id: Mapped[int | None] = mapped_column(ForeignKey("topics.id"), nullable=True)
-    text: Mapped[str] = mapped_column(Text)
-    type: Mapped[str] = mapped_column(String(10))                 # mcq / short / long / fill
-    options: Mapped[list | None] = mapped_column(JSON, nullable=True)   # MCQ options (list of str)
-    correct_option: Mapped[int | None] = mapped_column(Integer, nullable=True)  # index in options
-    marks: Mapped[int] = mapped_column(Integer)
-    difficulty: Mapped[str] = mapped_column(String(10), default="Medium")
-    bloom_level: Mapped[str] = mapped_column(String(12), default="Understand")
-    co_id: Mapped[int | None] = mapped_column(ForeignKey("course_outcomes.id"), nullable=True)
-    source: Mapped[str] = mapped_column(String(10), default="manual")  # AI / manual / import
-    status: Mapped[str] = mapped_column(String(10), default="draft")   # draft / approved
-    embedding: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # {"m": model, "v": [...]}
-    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+    id = Field(pk=True)
+    subject_id = Field(fk="subjects.id")
+    unit_id = Field(fk="units.id")
+    topic_id = Field(fk="topics.id", ondelete="SET NULL")
+    text = Field()
+    type = Field()                    # mcq / short / long / fill
+    options = Field()                 # MCQ options (list of str)
+    correct_option = Field()          # index in options
+    marks = Field()
+    difficulty = Field("Medium")
+    bloom_level = Field("Understand")
+    co_id = Field(fk="course_outcomes.id")
+    source = Field("manual")          # AI / manual / import
+    status = Field("draft")           # draft / approved
+    embedding = Field()               # {"m": model, "v": [...]}
+    created_by = Field(fk="users.id", ondelete="SET NULL")
+    created_at = Field(utcnow)
+    updated_at = Field(utcnow, onupdate=utcnow)
 
-    unit = relationship("Unit")
-    topic = relationship("Topic")
-    co = relationship("CourseOutcome")
-    answer_key = relationship("AnswerKey", uselist=False, back_populates="question",
-                              cascade="all, delete-orphan")
+    unit = relationship("Unit", local="unit_id")
+    topic = relationship("Topic", local="topic_id")
+    co = relationship("CourseOutcome", local="co_id")
+    answer_key = relationship("AnswerKey", fk="question_id", cascade=True)
 
 
-class AnswerKey(Base):
-    __tablename__ = "answer_keys"
+class AnswerKey(Document):
+    __collection__ = "answer_keys"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    question_id: Mapped[int] = mapped_column(ForeignKey("questions.id", ondelete="CASCADE"), unique=True)
-    model_answer: Mapped[str] = mapped_column(Text)
-    marking_points: Mapped[list] = mapped_column(JSON)  # [{"point": "...", "marks": 1}]
-    status: Mapped[str] = mapped_column(String(10), default="draft")  # draft / approved
-    source: Mapped[str] = mapped_column(String(10), default="manual")
-    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+    id = Field(pk=True)
+    question_id = Field(fk="questions.id", ondelete="CASCADE", unique=True)
+    model_answer = Field()
+    marking_points = Field(list)      # [{"point": "...", "marks": 1}]
+    status = Field("draft")           # draft / approved
+    source = Field("manual")
+    updated_by = Field(fk="users.id", ondelete="SET NULL")
+    updated_at = Field(utcnow, onupdate=utcnow)
 
-    question = relationship("Question", back_populates="answer_key")
+    question = relationship("Question", local="question_id")

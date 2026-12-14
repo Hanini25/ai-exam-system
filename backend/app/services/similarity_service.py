@@ -14,7 +14,7 @@ import numpy as np
 from . import gemini_service as ai
 
 if TYPE_CHECKING:  # imported only for type hints so the pure functions can be unit tested alone
-    from sqlalchemy.orm import Session
+    from .odm import Session
 
 
 # ------------------------------------------------------------------ pure functions (unit tested)
@@ -94,11 +94,12 @@ def check_text(db: Session, subject_id: int, text: str, exclude_ids: set[int] | 
     vector = vecs[0]
 
     used_in = {}
-    rows = (db.query(PaperQuestion.question_id, QuestionPaper.exam_name, QuestionPaper.set_label)
-            .join(QuestionPaper, QuestionPaper.id == PaperQuestion.paper_id)
-            .filter(QuestionPaper.status == "approved", QuestionPaper.subject_id == subject_id).all())
-    for qid, exam, set_label in rows:
-        used_in.setdefault(qid, []).append(f"{exam} (Set {set_label})")
+    approved = {p.id: p for p in db.query(QuestionPaper).filter(QuestionPaper.status == "approved",
+                                                                  QuestionPaper.subject_id == subject_id)}
+    if approved:
+        for it in db.query(PaperQuestion).filter(PaperQuestion.paper_id.in_(list(approved))):
+            p = approved[it.paper_id]
+            used_in.setdefault(it.question_id, []).append(f"{p.exam_name} (Set {p.set_label})")
 
     candidates = [{"id": q.id, "text": q.text, "vector": q.embedding["v"], "status": q.status,
                    "used_in_papers": used_in.get(q.id, [])}

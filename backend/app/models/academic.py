@@ -1,145 +1,138 @@
 """Institutional academic configuration: departments, subjects, syllabus, COs, POs, templates."""
-from datetime import datetime
-
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column, relationship
-
-from ..database import Base
+from ..odm import Document, Field, relationship
 from ..utils.time import utcnow
 
 
-class Department(Base):
-    __tablename__ = "departments"
+class Department(Document):
+    __collection__ = "departments"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(120), unique=True)
-    code: Mapped[str] = mapped_column(String(20), unique=True)
-
-
-class Programme(Base):
-    __tablename__ = "programmes"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(160))
-    code: Mapped[str] = mapped_column(String(30), unique=True)
-    department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"))
-
-    department = relationship("Department")
+    id = Field(pk=True)
+    name = Field(unique=True)
+    code = Field(unique=True)
 
 
-class Semester(Base):
-    __tablename__ = "semesters"
+class Programme(Document):
+    __collection__ = "programmes"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    number: Mapped[int] = mapped_column(Integer, unique=True)
-    name: Mapped[str] = mapped_column(String(40))
+    id = Field(pk=True)
+    name = Field()
+    code = Field(unique=True)
+    department_id = Field(fk="departments.id")
 
-
-class Subject(Base):
-    __tablename__ = "subjects"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    code: Mapped[str] = mapped_column(String(30), unique=True)
-    name: Mapped[str] = mapped_column(String(160))
-    semester_id: Mapped[int] = mapped_column(ForeignKey("semesters.id"))
-    department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"))
-    programme_id: Mapped[int] = mapped_column(ForeignKey("programmes.id"))
-    credits: Mapped[int] = mapped_column(Integer, default=3)
-
-    semester = relationship("Semester")
-    department = relationship("Department")
-    programme = relationship("Programme")
-    units = relationship("Unit", order_by="Unit.unit_no", cascade="all, delete-orphan")
-    course_outcomes = relationship("CourseOutcome", order_by="CourseOutcome.co_code",
-                                   cascade="all, delete-orphan")
+    department = relationship("Department", local="department_id")
 
 
-class SyllabusVersion(Base):
-    __tablename__ = "syllabus_versions"
+class Semester(Document):
+    __collection__ = "semesters"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    subject_id: Mapped[int] = mapped_column(ForeignKey("subjects.id"), index=True)
-    version: Mapped[str] = mapped_column(String(30))
-    regulation: Mapped[str | None] = mapped_column(String(60), nullable=True)
-    file_path: Mapped[str | None] = mapped_column(String(400), nullable=True)
-    original_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    extracted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    uploaded_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
-    uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    id = Field(pk=True)
+    number = Field(unique=True)
+    name = Field()
 
 
-class Unit(Base):
-    __tablename__ = "units"
-    __table_args__ = (UniqueConstraint("subject_id", "unit_no"),)
+class Subject(Document):
+    __collection__ = "subjects"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    subject_id: Mapped[int] = mapped_column(ForeignKey("subjects.id"), index=True)
-    unit_no: Mapped[int] = mapped_column(Integer)
-    title: Mapped[str] = mapped_column(String(200))
+    id = Field(pk=True)
+    code = Field(unique=True)
+    name = Field()
+    semester_id = Field(fk="semesters.id")
+    department_id = Field(fk="departments.id")
+    programme_id = Field(fk="programmes.id")
+    credits = Field(3)
 
-    topics = relationship("Topic", order_by="Topic.id", cascade="all, delete-orphan",
-                          back_populates="unit")
-
-
-class Topic(Base):
-    __tablename__ = "topics"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"), index=True)
-    title: Mapped[str] = mapped_column(String(255))
-
-    unit = relationship("Unit", back_populates="topics")
+    semester = relationship("Semester", local="semester_id")
+    department = relationship("Department", local="department_id")
+    programme = relationship("Programme", local="programme_id")
+    units = relationship("Unit", fk="subject_id", many=True, order_by="unit_no", cascade=True)
+    course_outcomes = relationship("CourseOutcome", fk="subject_id", many=True, order_by="co_code", cascade=True)
 
 
-class CourseOutcome(Base):
-    __tablename__ = "course_outcomes"
-    __table_args__ = (UniqueConstraint("subject_id", "co_code"),)
+class SyllabusVersion(Document):
+    __collection__ = "syllabus_versions"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    subject_id: Mapped[int] = mapped_column(ForeignKey("subjects.id"), index=True)
-    co_code: Mapped[str] = mapped_column(String(10))
-    description: Mapped[str] = mapped_column(Text)
-
-
-class ProgrammeOutcome(Base):
-    __tablename__ = "programme_outcomes"
-    __table_args__ = (UniqueConstraint("programme_id", "po_code"),)
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    programme_id: Mapped[int] = mapped_column(ForeignKey("programmes.id"), index=True)
-    po_code: Mapped[str] = mapped_column(String(10))
-    description: Mapped[str] = mapped_column(Text)
+    id = Field(pk=True)
+    subject_id = Field(fk="subjects.id", ondelete="CASCADE")
+    version = Field()
+    regulation = Field()
+    file_path = Field()
+    original_name = Field()
+    extracted_text = Field()
+    is_active = Field(True)
+    uploaded_by = Field(fk="users.id", ondelete="SET NULL")
+    uploaded_at = Field(utcnow)
 
 
-class CoPoMatrix(Base):
-    __tablename__ = "co_po_matrix"
-    __table_args__ = (UniqueConstraint("co_id", "po_id"),)
+class Unit(Document):
+    __collection__ = "units"
+    __indexes__ = [(["subject_id", "unit_no"], {"unique": True})]
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    co_id: Mapped[int] = mapped_column(ForeignKey("course_outcomes.id", ondelete="CASCADE"))
-    po_id: Mapped[int] = mapped_column(ForeignKey("programme_outcomes.id", ondelete="CASCADE"))
-    strength: Mapped[int] = mapped_column(Integer)  # 1 = low, 2 = medium, 3 = high
+    id = Field(pk=True)
+    subject_id = Field(fk="subjects.id")
+    unit_no = Field()
+    title = Field()
+
+    topics = relationship("Topic", fk="unit_id", many=True, order_by="id", cascade=True)
 
 
-class ExamTemplate(Base):
+class Topic(Document):
+    __collection__ = "topics"
+
+    id = Field(pk=True)
+    unit_id = Field(fk="units.id")
+    title = Field()
+
+    unit = relationship("Unit", local="unit_id")
+
+
+class CourseOutcome(Document):
+    __collection__ = "course_outcomes"
+    __indexes__ = [(["subject_id", "co_code"], {"unique": True})]
+
+    id = Field(pk=True)
+    subject_id = Field(fk="subjects.id")
+    co_code = Field()
+    description = Field()
+
+
+class ProgrammeOutcome(Document):
+    __collection__ = "programme_outcomes"
+    __indexes__ = [(["programme_id", "po_code"], {"unique": True})]
+
+    id = Field(pk=True)
+    programme_id = Field(fk="programmes.id")
+    po_code = Field()
+    description = Field()
+
+
+class CoPoMatrix(Document):
+    __collection__ = "co_po_matrix"
+    __indexes__ = [(["co_id", "po_id"], {"unique": True})]
+
+    id = Field(pk=True)
+    co_id = Field(fk="course_outcomes.id", ondelete="CASCADE")
+    po_id = Field(fk="programme_outcomes.id", ondelete="CASCADE")
+    strength = Field()  # 1 = low, 2 = medium, 3 = high
+
+
+class ExamTemplate(Document):
     """Examination blueprint.
 
-    sections (JSON list), e.g.
+    sections (list), e.g.
       [{"name": "PART A", "type": "mcq", "count": 10, "attempt": 10, "marks": 1,
         "instruction": "Answer all questions"}]
-    rules (JSON), e.g.
+    rules (dict), e.g.
       {"required_units": [1,2,3,4,5], "difficulty_mix": {"Easy": 40, "Medium": 40, "Hard": 20},
        "bloom_mix": {"Remember": 20, ...}, "require_all_cos": true}
     """
-    __tablename__ = "exam_templates"
+    __collection__ = "exam_templates"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(160))
-    subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id"), nullable=True)
-    total_marks: Mapped[int] = mapped_column(Integer)
-    duration_minutes: Mapped[int] = mapped_column(Integer)
-    instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
-    sections: Mapped[list] = mapped_column(JSON)
-    rules: Mapped[dict] = mapped_column(JSON)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    id = Field(pk=True)
+    name = Field()
+    subject_id = Field(fk="subjects.id")
+    total_marks = Field()
+    duration_minutes = Field()
+    instructions = Field()
+    sections = Field(list)
+    rules = Field(dict)
+    created_at = Field(utcnow)

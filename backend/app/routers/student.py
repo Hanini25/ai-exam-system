@@ -4,8 +4,8 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from ..odm import IntegrityError
+from ..odm import Session
 
 from ..auth.deps import require_role
 from ..database import get_db
@@ -13,6 +13,7 @@ from ..models import PracticePaper, Question, StudentAnswer, Subject, Test, Test
 from ..schemas.requests import AnswersIn, PracticeCheckIn, PracticeStartIn
 from ..services import practice_service, test_service
 from ..services.audit import log_action
+from ..utils.queries import department_subject_ids, unreleased_question_ids
 from ..utils.time import iso, utcnow
 
 router = APIRouter(prefix="/api/student", tags=["Student portal"])
@@ -20,10 +21,19 @@ student = require_role("student")
 
 
 def _visible_tests(db: Session, user: User):
-    q = db.query(Test).join(Subject, Subject.id == Test.subject_id).filter(Test.published.is_(True))
+    q = db.query(Test).filter(Test.published.is_(True))
     if user.department_id:
-        q = q.filter(Subject.department_id == user.department_id)
+        q = q.filter(Test.subject_id.in_(department_subject_ids(db, user.department_id)))
     return q
+
+
+def _award_badges(db: Session, user: User) -> list[str]:
+    """New badges earned by this action (shown as a celebration in the app)."""
+    try:
+        from ..services import badge_service
+        return badge_service.progress(db, user)["new_badges"]
+    except Exception:  # noqa: BLE001  (badges must never break a submission)
+        return []
 
 
 @router.get("/tests")
@@ -162,6 +172,7 @@ def submit(attempt_id: int, data: AnswersIn, request: Request, db: Session = Dep
     out = {"status": a.status, "auto_submitted": a.auto_submitted}
     if a.test.is_practice:
         out["result"] = my_result(a.id, db, user)
+    out["new_badges"] = _award_badges(db, user)
     return out
 
 
@@ -222,9 +233,7 @@ def practice(data: PracticeStartIn, db: Session = Depends(get_db), user: User = 
     subject = db.get(Subject, data.subject_id)
     if not subject or (user.department_id and subject.department_id != user.department_id):
         raise HTTPException(404, "Subject not found")
-    protected = {qid for (qid,) in db.query(PaperQuestion.question_id)
-                 .join(QuestionPaper, QuestionPaper.id == PaperQuestion.paper_id)
-                 .filter(QuestionPaper.released.is_(False))}
+    protected = unreleased_question_ids(db)
     q = db.query(Question).filter(Question.subject_id == data.subject_id, Question.status == "approved",
                                   Question.type == "mcq")
     if data.unit_id:
@@ -245,8 +254,7 @@ def practice_check(data: PracticeCheckIn, db: Session = Depends(get_db), user: U
     q = db.get(Question, data.question_id)
     if not q or q.type != "mcq" or q.status != "approved":
         raise HTTPException(404, "Question not found")
-    in_unreleased = (db.query(PaperQuestion).join(QuestionPaper, QuestionPaper.id == PaperQuestion.paper_id)
-                     .filter(PaperQuestion.question_id == q.id, QuestionPaper.released.is_(False)).count())
+    in_unreleased = q.id in unreleased_question_ids(db)
     if in_unreleased:
         raise HTTPException(404, "Question not found")
     return {"correct": data.selected_option == q.correct_option, "correct_option": q.correct_option,
@@ -327,6 +335,7 @@ def ai_practice_submit(pid: int, data: AIPracticeAnswers, request: Request, db: 
     log_action(db, user.id, "ai_practice_submit", "practice", p.id, {"score": p.score}, request)
     out = practice_service.public_view(p)
     out["by_unit"] = practice_service.topic_feedback(p)
+    out["new_badges"] = _award_badges(db, user)
     return out
 
 
@@ -341,10 +350,9 @@ def ai_practice_delete(pid: int, db: Session = Depends(get_db), user: User = Dep
 # ---------------------------------------------------------------- released (published) question papers
 def _released_papers(db: Session, user: User):
     from ..models import QuestionPaper
-    q = (db.query(QuestionPaper).join(Subject, Subject.id == QuestionPaper.subject_id)
-         .filter(QuestionPaper.released.is_(True), QuestionPaper.status == "approved"))
+    q = db.query(QuestionPaper).filter(QuestionPaper.released.is_(True), QuestionPaper.status == "approved")
     if user.department_id:
-        q = q.filter(Subject.department_id == user.department_id)
+        q = q.filter(QuestionPaper.subject_id.in_(department_subject_ids(db, user.department_id)))
     return q
 
 

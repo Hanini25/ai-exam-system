@@ -233,7 +233,6 @@ def test_mock_generation_respects_count_and_type():
 
 # ---------------------------------------------------------------- student AI practice paper
 def test_practice_patterns_add_up():
-    pytest.importorskip("sqlalchemy")
     from app.services.practice_service import PATTERNS, sections_for
     for total in PATTERNS:
         secs = sections_for(total, "exam")

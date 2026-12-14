@@ -10,12 +10,8 @@ import random
 import sys
 from datetime import timedelta
 
-from sqlalchemy import create_engine, text
-from sqlalchemy.engine import make_url
-
 from app.auth.security import hash_password
-from app.config import settings
-from app.database import Base, SessionLocal, engine
+from app.database import SessionLocal, database, ensure_indexes, sync_counters
 from app.models import (AnswerKey, CoPoMatrix, CourseOutcome, Department, ExamTemplate, PaperQuestion,
                         PaperVersion, Programme, ProgrammeOutcome, Question, QuestionPaper, ReviewComment,
                         Semester, StudentAnswer, Subject, Test, TestAttempt, Topic, Unit, User)
@@ -24,15 +20,12 @@ from app.utils.time import utcnow
 from seed_data import ABILITY, COS, MATRIX, POS, Q, STUDENTS, UNITS
 
 
-def ensure_database():
-    url = make_url(settings.DATABASE_URL)
-    if url.get_backend_name() != "mysql":
-        return
-    server = create_engine(url.set(database=None))
-    with server.connect() as conn:
-        conn.execute(text(f"CREATE DATABASE IF NOT EXISTS `{url.database}` "
-                          f"CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"))
-    server.dispose()
+def reset_database():
+    """Drops every collection of the MongoDB database, then creates the indexes again."""
+    mdb = database()
+    for name in mdb.list_collection_names():
+        mdb.drop_collection(name)
+    ensure_indexes()
 
 
 def main(force: bool = False):
@@ -42,9 +35,7 @@ def main(force: bool = False):
             print("Cancelled.")
             return
     random.seed(42)
-    ensure_database()
-    Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
+    reset_database()
     db = SessionLocal()
 
     # ---------------- academic structure
@@ -73,7 +64,7 @@ def main(force: bool = False):
     students = []
     for i, (name, reg) in enumerate(STUDENTS, 1):
         s = User(name=name, email=f"student{i}@ptlee.edu.in", password_hash=pw["student"], role="student",
-                 department_id=ce.id, register_no=reg)
+                 department_id=ce.id, register_no=reg, semester_id=sems[3].id)
         students.append(s)
     db.add_all(students)
     db.flush()
@@ -269,6 +260,7 @@ def main(force: bool = False):
     from add_subjects import add_all
     add_all(db)  # every Computer Engineering subject (DOTE R2023)
     db.close()
+    sync_counters()
 
     print("\nDatabase created and demo data loaded.\n")
     print("Demo logins (change these passwords after the demo!):")

@@ -1,59 +1,59 @@
-"""Users, audit logs and configurable settings."""
-from datetime import datetime
-
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text
-from sqlalchemy.orm import Mapped, mapped_column, relationship
-
-from ..database import Base
+"""Users, audit logs, configurable settings and stored files."""
+from ..odm import Document, Field, relationship
 from ..utils.time import utcnow
 
 ROLES = ("admin", "faculty", "reviewer", "student")
 
 
-class User(Base):
-    __tablename__ = "users"
+class User(Document):
+    __collection__ = "users"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(120))
-    email: Mapped[str] = mapped_column(String(160), unique=True, index=True)
-    password_hash: Mapped[str] = mapped_column(String(255))
-    role: Mapped[str] = mapped_column(String(20), index=True)  # admin/faculty/reviewer/student
-    department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"), nullable=True)
-    register_no: Mapped[str | None] = mapped_column(String(40), nullable=True)  # students only
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    id = Field(pk=True)
+    name = Field()
+    email = Field(unique=True)
+    password_hash = Field()
+    role = Field(index=True)          # admin/faculty/reviewer/student
+    department_id = Field(fk="departments.id")
+    register_no = Field()             # students only
+    semester_id = Field(fk="semesters.id", ondelete="SET NULL")  # students only (timetable & seating)
+    is_active = Field(True)
+    created_at = Field(utcnow)
 
-    department = relationship("Department")
-
-
-class AuditLog(Base):
-    __tablename__ = "audit_logs"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
-    action: Mapped[str] = mapped_column(String(60), index=True)
-    entity: Mapped[str | None] = mapped_column(String(60), nullable=True)
-    entity_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    details: Mapped[str | None] = mapped_column(Text, nullable=True)
-    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    timestamp: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
-
-    user = relationship("User")
+    department = relationship("Department", local="department_id")
+    semester = relationship("Semester", local="semester_id")
 
 
-class Setting(Base):
+class AuditLog(Document):
+    __collection__ = "audit_logs"
+    __indexes__ = [(["-timestamp"], {}), (["action"], {})]
+
+    id = Field(pk=True)
+    user_id = Field(fk="users.id", ondelete="SET NULL")
+    action = Field()
+    entity = Field()
+    entity_id = Field()
+    details = Field()
+    ip = Field()
+    timestamp = Field(utcnow)
+
+    user = relationship("User", local="user_id")
+
+
+class Setting(Document):
     """Key/value settings editable by the admin (thresholds, college details...)."""
-    __tablename__ = "settings"
+    __collection__ = "settings"
+    __id_type__ = str
 
-    key: Mapped[str] = mapped_column(String(80), primary_key=True)
-    value: Mapped[str] = mapped_column(Text)
+    key = Field(pk=True)
+    value = Field()
 
 
-class FileBlob(Base):
+class FileBlob(Document):
     """Copy of every stored file (exports, uploads, answer-sheet photos) inside the database,
     so files survive on cloud hosts whose disk is wiped on every restart."""
-    __tablename__ = "file_blobs"
+    __collection__ = "file_blobs"
+    __id_type__ = str
 
-    key: Mapped[str] = mapped_column(String(255), primary_key=True)
-    data: Mapped[bytes] = mapped_column(LargeBinary(length=4294967295))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    key = Field(pk=True)
+    data = Field()
+    created_at = Field(utcnow)

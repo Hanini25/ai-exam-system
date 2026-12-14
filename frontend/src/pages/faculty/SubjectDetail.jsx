@@ -4,6 +4,7 @@ import api, { downloadFile } from "../../api/client";
 import { AI_NOTE, Btn, Empty, ErrorBox, Field, fmtDate, Loading, Modal, PageHeader, Tabs, useAction, useConfirm,
   useFetch } from "../../components/ui";
 import { useAuth } from "../../context/AuthContext";
+import Icon from "../../components/Icon";
 
 /** Module 3 (syllabus, units, topics) + COs + CO-PO matrix for one subject. */
 export default function SubjectDetail() {
@@ -66,7 +67,7 @@ function Units({ subject, reload, canEdit }) {
                 {u.topics.map((t) => (
                   <span key={t.id} className="badge" style={{ padding: "4px 10px" }}>{t.title}
                     {canEdit && <button className="btn-ghost" style={{ border: "none", background: "none", cursor: "pointer", color: "#94a3b8" }}
-                      onClick={async () => { if (await run("dt", () => api.delete(`/topics/${t.id}`))) reload(); }}>✕</button>}
+                      onClick={async () => { if (await run("dt", () => api.delete(`/topics/${t.id}`))) reload(); }} aria-label="Delete topic"><Icon n="x" /></button>}
                   </span>
                 ))}
                 {!u.topics.length && <span className="muted small">No topics</span>}
@@ -250,7 +251,7 @@ function Syllabus({ subjectId, canEdit, onApplied }) {
                   <td className="small muted">{v.text_length} characters</td>
                   <td className="nowrap">
                     <button className="btn btn-xs" onClick={() => downloadFile(`/syllabus/${v.id}/download`, v.original_name)}>Download</button>{" "}
-                    {canEdit && <Btn className="btn-ai btn-xs" busy={busy === `ex${v.id}`} onClick={() => extract(v.id)}>✦ AI: extract units</Btn>}
+                    {canEdit && <Btn className="btn-ai btn-xs" busy={busy === `ex${v.id}`} onClick={() => extract(v.id)}><Icon n="ai" /> AI: extract units</Btn>}
                   </td>
                 </tr>
               ))}
@@ -262,7 +263,7 @@ function Syllabus({ subjectId, canEdit, onApplied }) {
         <Modal size="lg" title="AI proposal: units and topics" onClose={() => setProposal(null)}
           footer={<><button className="btn" onClick={() => setProposal(null)}>Discard</button>
             <Btn className="btn-primary" busy={busy === "apply"} onClick={apply}>Save confirmed units</Btn></>}>
-          <div className="ai-note mb">✦ {AI_NOTE} Existing units with the same number are updated and new topics are added.</div>
+          <div className="ai-note mb"><Icon n="ai" /> {AI_NOTE} Existing units with the same number are updated and new topics are added.</div>
           {proposal.map((u, i) => (
             <div key={i} className="card card-pad mb">
               <div className="row">

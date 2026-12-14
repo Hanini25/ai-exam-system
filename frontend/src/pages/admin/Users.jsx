@@ -11,23 +11,27 @@ export default function Users() {
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState(null);
   const [departments, setDepartments] = useState([]);
+  const [semesters, setSemesters] = useState([]);
   const [busy, run] = useAction();
   const q = new URLSearchParams({ page, size: 20, ...(role && { role }), ...(search && { search }) });
   const { data, loading, reload } = useFetch(`/users?${q}`);
 
   useEffect(() => {
     api.get("/departments").then((r) => setDepartments(r.data));
+    api.get("/semesters").then((r) => setSemesters(r.data)).catch(() => {});
   }, []);
 
   async function save() {
-    const body = { ...editing, department_id: editing.department_id ? Number(editing.department_id) : null };
+    const body = { ...editing, department_id: editing.department_id ? Number(editing.department_id) : null,
+      semester_id: editing.role === "student" && editing.semester_id ? Number(editing.semester_id) : null };
     const ok = editing.id
       ? await run("save", () => api.put(`/users/${editing.id}`, {
         name: body.name, role: body.role, department_id: body.department_id, register_no: body.register_no || null,
-        is_active: body.is_active, ...(body.new_password ? { new_password: body.new_password } : {}),
+        semester_id: body.semester_id, is_active: body.is_active, ...(body.new_password ? { new_password: body.new_password } : {}),
       }), "User updated")
       : await run("save", () => api.post("/users", { name: body.name, email: body.email, password: body.password,
-        role: body.role, department_id: body.department_id, register_no: body.register_no || null }), "User created");
+        role: body.role, department_id: body.department_id, register_no: body.register_no || null,
+        semester_id: body.semester_id }), "User created");
     if (ok) {
       setEditing(null);
       reload();
@@ -54,13 +58,13 @@ export default function Users() {
         {loading ? <Loading /> : data?.items.length ? (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Department</th><th>Reg. no.</th><th>Status</th><th>Created</th><th /></tr></thead>
+              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Department</th><th>Reg. no.</th><th>Semester</th><th>Status</th><th>Created</th><th /></tr></thead>
               <tbody>
                 {data.items.map((u) => (
                   <tr key={u.id}>
                     <td className="bold">{u.name}</td><td>{u.email}</td>
                     <td><span className={`badge ${ROLE_BADGE[u.role]}`}>{u.role}</span></td>
-                    <td>{u.department || "-"}</td><td>{u.register_no || "-"}</td>
+                    <td>{u.department || "-"}</td><td>{u.register_no || "-"}</td><td className="small">{u.semester || "-"}</td>
                     <td>{u.is_active ? <span className="badge b-green">Active</span> : <span className="badge b-red">Inactive</span>}</td>
                     <td className="small muted">{fmtDate(u.created_at, false)}</td>
                     <td><button className="btn btn-xs" onClick={() => setEditing({ ...u })}>Edit</button></td>
@@ -94,8 +98,16 @@ export default function Users() {
               </select>
             </Field>
             {editing.role === "student" && (
-              <Field label="Register number"><input className="input" value={editing.register_no || ""}
-                onChange={(e) => setEditing({ ...editing, register_no: e.target.value })} /></Field>
+              <>
+                <Field label="Register number"><input className="input" value={editing.register_no || ""}
+                  onChange={(e) => setEditing({ ...editing, register_no: e.target.value })} /></Field>
+                <Field label="Current semester" hint="Used for the exam timetable and seating plan">
+                  <select className="input" value={editing.semester_id || ""} onChange={(e) => setEditing({ ...editing, semester_id: e.target.value })}>
+                    <option value="">Not set</option>
+                    {semesters.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </select>
+                </Field>
+              </>
             )}
             {editing.id ? (
               <>

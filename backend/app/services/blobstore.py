@@ -5,7 +5,7 @@ so files are read back from the database instead. Keys are the unique file names
 """
 from pathlib import Path
 
-from sqlalchemy.orm import Session
+from ..odm import Session
 
 from ..models import FileBlob
 

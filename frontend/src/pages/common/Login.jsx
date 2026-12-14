@@ -3,6 +3,7 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { errMsg } from "../../api/client";
 import { Btn, Field } from "../../components/ui";
 import { useAuth } from "../../context/AuthContext";
+import Icon from "../../components/Icon";
 
 const DEMO = [
   ["Admin", "admin@ptlee.edu.in", "Admin@123"],
@@ -41,10 +42,10 @@ export default function Login() {
       <section className="login-hero">
         <div>
           <div className="row">
-            <div className="brand-logo">AI</div>
+            <div className="brand-logo"><Icon n="pen" weight="fill" /></div>
             <div>
               <div className="bold">P.T. Lee Chengalvaraya Naicker Polytechnic College</div>
-              <div style={{ color: "#f3c6cf", fontSize: 13 }}>Department of Computer Engineering</div>
+              <div style={{ color: "#c7d6ea", fontSize: 13.5 }}>Department of Computer Engineering</div>
             </div>
           </div>
           <h1>AI-Based Question Paper Generation and CO–PO Mapping System</h1>
@@ -55,11 +56,11 @@ export default function Login() {
               "Blueprint validation, duplicate detection and Bloom's tagging",
               "Review & approval workflow with QR-verified final papers",
               "CO–PO attainment and student performance analytics"].map((t) => (
-              <div key={t} className="hero-point"><span>✓</span><span>{t}</span></div>
+              <div key={t} className="hero-point"><Icon n="check" weight="bold" /><span>{t}</span></div>
             ))}
           </div>
         </div>
-        <div style={{ color: "#e5a9b5", fontSize: 12 }}>Batch 2024–2027 · Final year project</div>
+        <div style={{ color: "#9fb2cc", fontSize: 12 }}>Batch 2024–2027 · Final year project</div>
       </section>
       <section className="login-form-wrap">
         <form className="login-card" onSubmit={submit}>

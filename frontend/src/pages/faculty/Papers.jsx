@@ -1,6 +1,7 @@
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Empty, fmtDate, Loading, PageHeader, StatusBadge, useFetch } from "../../components/ui";
 import { useAuth } from "../../context/AuthContext";
+import Icon from "../../components/Icon";
 
 export default function Papers() {
   const { user } = useAuth();
@@ -14,7 +15,7 @@ export default function Papers() {
     <>
       <PageHeader title={status === "under_review" ? "Pending reviews" : "Question papers"}
         sub="Draft → Under review → Approved (QR-verified) · Rejected papers return to the setter">
-        {(user.role === "faculty" || user.role === "admin") && <Link className="btn btn-ai" to="/papers/generate">✦ Generate paper</Link>}
+        {(user.role === "faculty" || user.role === "admin") && <Link className="btn btn-ai" to="/papers/generate"><Icon n="ai" /> Generate paper</Link>}
       </PageHeader>
       <div className="card">
         <div className="card-head">

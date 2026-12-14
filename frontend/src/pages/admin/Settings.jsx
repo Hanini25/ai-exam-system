@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import api from "../../api/client";
+import AIEngineCard from "../../components/AIEngineCard";
 import { Btn, Field, Loading, PageHeader, useAction, useFetch } from "../../components/ui";
 
 /** Admin-configurable thresholds and college details (nothing is hard-coded). */
@@ -27,6 +28,7 @@ export default function Settings() {
         <Btn className="btn-primary" busy={busy === "save"} onClick={() => run("save", () => api.put("/settings", { values }), "Settings saved")}>
           Save settings</Btn>
       </PageHeader>
+      <AIEngineCard />
       <div className="grid g2">
         {groups.map(([title, keys]) => (
           <div className="card" key={title}>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import api from "../../api/client";
 import { useSubjects } from "../../components/SubjectSelect";
 import { Btn, Empty, Field, Loading, Modal, PageHeader, TypeLabel, useAction, useConfirm, useFetch } from "../../components/ui";
+import Icon from "../../components/Icon";
 
 const BLANK = {
   name: "", subject_id: "", total_marks: 50, duration_minutes: 120, instructions: "",
@@ -121,7 +122,7 @@ export default function Templates() {
                   <td><input className="input input-sm" type="number" style={{ width: 64 }} value={s.attempt} onChange={(e) => setSec(i, { attempt: e.target.value })} /></td>
                   <td><input className="input input-sm" type="number" style={{ width: 64 }} value={s.marks} onChange={(e) => setSec(i, { marks: e.target.value })} /></td>
                   <td><input className="input input-sm" value={s.instruction || ""} onChange={(e) => setSec(i, { instruction: e.target.value })} /></td>
-                  <td><button className="btn btn-xs btn-danger" onClick={() => setEdit({ ...edit, sections: edit.sections.filter((_, j) => j !== i) })}>✕</button></td>
+                  <td><button className="btn btn-xs btn-danger" onClick={() => setEdit({ ...edit, sections: edit.sections.filter((_, j) => j !== i) })} aria-label="Remove section"><Icon n="x" /></button></td>
                 </tr>
               ))}
             </tbody>

@@ -325,16 +325,28 @@ def bar_chart_png(labels: list[str], values: list[float], title: str, ylabel: st
         import matplotlib.pyplot as plt
     except ImportError:
         return None
-    fig, ax = plt.subplots(figsize=(8, 3.5), dpi=120)
-    ax.bar(labels, values, color="#9f1239")
+    # Same chart theme as the app: one blue, thin rounded-look bars, solid hairline grid, grey dashed target.
+    ink, ink2, grid, axis = "#2a2224", "#6b5f61", "#ece7e3", "#c9c1bc"
+    plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 8})
+    fig, ax = plt.subplots(figsize=(8, 3.2), dpi=150)
+    width = min(0.38, 0.16 * max(1, 12 / max(1, len(values))))
+    ax.bar(labels, values, color="#257de0", width=width, zorder=3)
+    ax.set_axisbelow(True)
+    ax.yaxis.grid(True, color=grid, linewidth=0.8)
+    ax.tick_params(axis="both", length=0, colors=ink2, labelsize=8)
+    for side in ("top", "right", "left"):
+        ax.spines[side].set_visible(False)
+    ax.spines["bottom"].set_color(axis)
     if threshold is not None:
-        ax.axhline(threshold, color="#dc2626", linestyle="--", linewidth=1, label=f"Target {threshold:g}")
-        ax.legend(fontsize=8)
-    ax.set_title(title, fontsize=10)
-    ax.set_ylabel(ylabel, fontsize=9)
-    ax.spines[["top", "right"]].set_visible(False)
+        ax.axhline(threshold, color=ink2, linestyle=(0, (6, 4)), linewidth=1.2, zorder=4)
+        ax.annotate(f"Target\n{threshold:g}", xy=(1.0, threshold), xycoords=("axes fraction", "data"), xytext=(6, 0),
+                    textcoords="offset points", ha="left", va="center", fontsize=7.5, color=ink2)
+    ax.set_title(title, fontsize=10, color=ink, loc="left", fontweight="bold", pad=10)
+    ax.set_ylabel(ylabel, fontsize=8, color=ink2)
+    top = max([*values, threshold or 0, 1])
+    ax.set_ylim(0, top * 1.15)
     for i, v in enumerate(values):
-        ax.text(i, v, f"{v:g}", ha="center", va="bottom", fontsize=8)
+        ax.text(i, v + top * 0.02, f"{v:g}", ha="center", va="bottom", fontsize=7.5, color=ink2)
     fig.tight_layout()
     buf = io.BytesIO()
     fig.savefig(buf, format="png")

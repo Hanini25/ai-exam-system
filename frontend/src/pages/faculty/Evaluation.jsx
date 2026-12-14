@@ -4,6 +4,7 @@ import api from "../../api/client";
 import SubjectSelect, { useSelectedSubject } from "../../components/SubjectSelect";
 import { AI_NOTE, Btn, Empty, fmtDate, Loading, Modal, PageHeader, StatusBadge, useAction, useConfirm, useFetch } from "../../components/ui";
 import { useAuth } from "../../context/AuthContext";
+import Icon from "../../components/Icon";
 
 /** Module 11: AI-assisted answer evaluation with mandatory faculty verification. */
 export default function Evaluation() {
@@ -47,7 +48,7 @@ function AttemptList({ testId }) {
     <>
       <PageHeader crumb={<Link to="/evaluation">Evaluation</Link>} title={test.title}
         sub={`${test.subject_code} · ${test.max_marks} marks · ${test.submitted} submitted · ${test.pending_evaluation} awaiting evaluation`}>
-        <Link className="btn" to={`/analytics?test=${test.id}`}>📊 Analytics</Link>
+        <Link className="btn" to={`/analytics?test=${test.id}`}><Icon n="chart" /> Analytics</Link>
       </PageHeader>
       <div className="card">
         {!attempts.length ? <Empty title="No attempts yet" /> : (
@@ -90,7 +91,7 @@ function Script({ attemptId, onClose }) {
         <Btn className="btn-ai" busy={busy === "all"} onClick={async () => {
           const r = await run("all", () => api.post(`/tests/attempts/${attemptId}/ai-suggest-all`), "AI suggestions ready. Please verify each mark.");
           if (r) setData(r.data);
-        }}>✦ AI suggest all</Btn>
+        }}><Icon n="ai" /> AI suggest all</Btn>
         <Btn busy={busy === "accept"} onClick={async () => {
           if (await confirm({ title: "Accept AI marks", message: "Confirm all remaining AI-suggested marks as final? This is recorded as your decision.", confirmText: "Accept" })) {
             const r = await run("accept", () => api.post(`/tests/attempts/${attemptId}/accept-ai`), "AI marks accepted by you");
@@ -100,7 +101,7 @@ function Script({ attemptId, onClose }) {
       </>}>
       {loading || !data ? <Loading /> : (
         <div className="stack">
-          <div className="ai-note">✦ AI marks are suggestions only. Final marks are set only when you verify them. {AI_NOTE}</div>
+          <div className="ai-note"><Icon n="ai" /> AI marks are suggestions only. Final marks are set only when you verify them. {AI_NOTE}</div>
           {data.answers.map((a, i) => (
             <div key={a.id} className="card">
               <div className="card-head">
@@ -116,7 +117,7 @@ function Script({ attemptId, onClose }) {
                 ) : (
                   <div className="grid g2">
                     <div><div className="label">Student answer</div>
-                      <div className="pre" style={{ background: "#f8fafc", border: "1px solid var(--border)", borderRadius: 8, padding: 10, minHeight: 60 }}>
+                      <div className="pre" style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 8, padding: 10, minHeight: 60 }}>
                         {a.answer_text || <span className="muted">Not answered</span>}</div></div>
                     <div><div className="label">Model answer & scheme</div>
                       <div className="small pre" style={{ padding: 10, border: "1px dashed var(--border-strong)", borderRadius: 8 }}>{a.model_answer || "No answer key"}</div>
@@ -138,7 +139,7 @@ function Script({ attemptId, onClose }) {
                       <Btn className="btn-ai btn-sm" busy={busy === `ai${a.id}`} onClick={async () => {
                         const r = await run(`ai${a.id}`, () => api.post(`/tests/answers/${a.id}/ai-suggest`));
                         if (r) { updateAnswer(r.data); setMarks({ ...marks, [a.id]: r.data.ai_suggested_marks }); }
-                      }}>✦ AI suggest marks</Btn>
+                      }}><Icon n="ai" /> AI suggest marks</Btn>
                     )}
                     <span className="label right">Final marks</span>
                     <input className="input" type="number" step="0.5" min={0} max={a.marks} style={{ width: 90 }} value={marks[a.id] ?? ""}
