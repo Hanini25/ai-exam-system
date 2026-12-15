@@ -272,6 +272,12 @@ class PracticeCheckIn(BaseModel):
     selected_option: int
 
 
+class ChatTurnIn(BaseModel):
+    role: str = "user"          # user / assistant
+    text: str = Field(default="", max_length=4000)
+
+
 class ChatIn(BaseModel):
-    message: str = Field(min_length=1, max_length=500)
+    message: str = Field(min_length=1, max_length=2000)
     summarise: bool = True
+    history: list[ChatTurnIn] = Field(default_factory=list, max_length=20)

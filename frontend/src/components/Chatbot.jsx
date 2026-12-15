@@ -5,7 +5,27 @@ import { useAuth } from "../context/AuthContext";
 import { Spinner } from "./ui";
 import Icon from "./Icon";
 
-/** Module 20: chatbot with voice search (Web Speech API, Indian English). */
+/** Turns **bold** and "- " bullets of an AI reply into simple formatted text. */
+function Rich({ text }) {
+  const lines = String(text || "").split("\n");
+  const bold = (t) => t.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+    part.startsWith("**") && part.endsWith("**") ? <b key={i}>{part.slice(2, -2)}</b> : part);
+  return (
+    <div className="rich">
+      {lines.map((l, i) => {
+        const b = l.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)/);
+        if (b) return <div key={i} className="rich-li">{bold(b[1])}</div>;
+        return l.trim() ? <p key={i}>{bold(l)}</p> : null;
+      })}
+    </div>
+  );
+}
+
+/** "R. Lakshmi" -> "Lakshmi", "System Administrator" -> "Admin" (same as the dashboard greeting). */
+const firstName = (name) => (/administrator/i.test(name) ? "Admin"
+  : name.split(" ").find((p) => p.replace(".", "").length > 1) || name);
+
+/** Module 20: AI assistant (real Gemini conversation) + smart search + voice input (Web Speech API, Indian English). */
 export default function Chatbot() {
   const { user } = useAuth();
   const nav = useNavigate();
@@ -15,8 +35,8 @@ export default function Chatbot() {
   const [listening, setListening] = useState(false);
   const [msgs, setMsgs] = useState([
     { from: "bot", text: user.role === "student"
-      ? "Hi! Ask me about syllabus topics or released previous papers, e.g. \"previous papers for unit 3\"."
-      : "Hi! Search in plain English, e.g. \"hard long questions from unit 3 on dictionaries\" or \"syllabus topics of unit 4\"." },
+      ? `Hi ${firstName(user.name)}! I'm your AI assistant. Ask me anything – explain a topic, help you revise, or find released previous papers.`
+      : `Hi ${firstName(user.name)}! I'm your AI assistant. Ask me anything, or ask me to find questions, papers or syllabus topics.` },
   ]);
   const recRef = useRef(null);
   const bodyRef = useRef(null);
@@ -48,8 +68,9 @@ export default function Chatbot() {
     setMsgs((x) => [...x, { from: "user", text: m }]);
     setBusy(true);
     try {
-      const r = await api.post("/chat", { message: m, summarise: true });
-      setMsgs((x) => [...x, { from: "bot", text: r.data.summary || `${r.data.results.length} result(s)`,
+      const history = msgs.slice(1).slice(-8).map((x) => ({ role: x.from === "user" ? "user" : "assistant", text: x.text }));
+      const r = await api.post("/chat", { message: m, summarise: true, history }, { timeout: 90000 });
+      setMsgs((x) => [...x, { from: "bot", text: r.data.reply || r.data.summary || `${r.data.results.length} result(s)`,
         results: r.data.results, filters: r.data.filters }]);
     } catch (e) {
       setMsgs((x) => [...x, { from: "bot", text: errMsg(e) }]);
@@ -89,22 +110,22 @@ export default function Chatbot() {
   return (
     <>
       {!open && (
-        <button className="chat-fab" title="Smart search assistant" aria-label="Open smart search assistant" onClick={() => setOpen(true)}><Icon n="chat" weight="fill" /></button>
+        <button className="chat-fab" title="AI assistant" aria-label="Open AI assistant" onClick={() => setOpen(true)}><Icon n="chat" weight="fill" /></button>
       )}
       {open && <div className="chat-backdrop" onClick={closeChat} />}
       {open && (
         <div className="chat-panel">
           <div className="chat-head">
             <div>
-              <div className="bold">Smart Search Assistant</div>
-              <div className="small muted">Searches only data you are allowed to see</div>
+              <div className="bold"><Icon n="ai" /> AI Assistant</div>
+              <div className="small muted">Ask anything · searches only data you are allowed to see</div>
             </div>
             <button className="chat-close" onClick={closeChat} aria-label="Close assistant"><Icon n="x" /> Close</button>
           </div>
           <div className="chat-body" ref={bodyRef}>
             {msgs.map((m, i) => (
               <div key={i} className={`msg ${m.from === "user" ? "msg-user" : "msg-bot"}`}>
-                <div>{m.text}</div>
+                {m.from === "bot" ? <Rich text={m.text} /> : <div>{m.text}</div>}
                 {m.results?.slice(0, 12).map((c, j) => (
                   <div key={j} className="result-card" style={{ cursor: c.paper_id || c.question_id ? "pointer" : "default" }}
                     onClick={() => openCard(c)}>
@@ -117,7 +138,7 @@ export default function Chatbot() {
                 {m.results?.length > 12 && <div className="small muted mt-s">+ {m.results.length - 12} more</div>}
               </div>
             ))}
-            {busy && <div className="msg msg-bot"><Spinner /> Searching…</div>}
+            {busy && <div className="msg msg-bot"><Spinner /> Thinking…</div>}
           </div>
           <div className="chat-input">
             {SpeechRec && (
@@ -125,7 +146,7 @@ export default function Chatbot() {
                 <Icon n="mic" />
               </button>
             )}
-            <input className="input" placeholder={listening ? "Listening…" : "Type your question…"} value={text}
+            <input className="input" placeholder={listening ? "Listening…" : "Ask anything…"} value={text}
               onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} />
             <button className="btn btn-primary" onClick={() => send()} disabled={busy}>Send</button>
           </div>

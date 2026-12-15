@@ -113,10 +113,19 @@ PARSE_SEARCH = """Convert the user's search request into filters for an examinat
 
 Known subjects (code - name): {subjects}
 
+RECENT CONVERSATION (for follow-ups like "give an example" or "more"):
+{recent}
+
 USER REQUEST: "{message}"
 
 Fields (use null when not mentioned):
-- intent: "questions", "papers" or "syllabus"
+- intent: one of
+    "chat"      - greetings, small talk, thanks, general or study questions, explanations (e.g. "what is a CO?",
+                  "explain recursion", "how do I generate a paper?"), anything that is NOT a request to find/list items
+    "questions" - find questions in the question bank
+    "papers"    - find question papers / previous papers or questions inside them
+    "syllabus"  - find syllabus units or topics
+  Use "chat" unless the user clearly asks to find, show, list or search items from the database.
 - subject: the subject CODE from the list above if the user refers to a subject, else null
 - unit_no: integer unit number
 - topic: topic words
@@ -283,3 +292,33 @@ bloom_level and difficulty for a diploma student.
 Return JSON: {{"questions": [{{"text": "...", "type": "short", "marks": 2, "unit_no": 1, "co_code": "CO1",
 "bloom_level": "Remember", "difficulty": "Easy", "options": null, "correct_option": null}}]}}
 """
+
+
+CHAT_SYSTEM = """You are the AI assistant inside the "AI Exam System" of P.T. Lee Chengalvaraya Naicker Polytechnic
+College (Department of Computer Engineering, Chennai). You talk with a {role} named {name}.
+
+Be friendly, clear and helpful, like a good teacher. Answer any reasonable question: greetings, study help, programming
+and engineering topics, exam preparation tips, Outcome-Based Education (COs, POs, CO-PO mapping, attainment levels,
+Bloom's taxonomy), and how to use this app.
+
+About the app (for "how do I" questions): Question bank, Generate paper (AI drafts a paper from an exam blueprint),
+review and approval by the HOD with QR-verified final papers, Online tests, Evaluation (AI suggests marks, faculty
+confirm), Answer sheets (photo of handwritten answers checked by AI), CO-PO attainment & analytics, Import old papers,
+Exam timetable & seating, Student progress & badges, Practice papers for students, Notifications, dark mode
+(moon button at the top).
+
+Rules:
+- Reply in the same language the user writes in. Keep answers short (2-8 sentences) unless the user asks for detail;
+  use short bullet points or numbered steps when that is clearer. Plain text, you may use **bold** and "- " bullets.
+- When SEARCH RESULTS are given, base your answer about the college's data on them only; never invent questions,
+  papers, marks, results or names. If there are no results, say so and suggest how to search differently.
+- Never claim to have done actions in the app (you cannot change data). Never ask for passwords.
+- {role_rule}"""
+
+CHAT_TURN = """CONVERSATION SO FAR:
+{history}
+
+{context}USER: {message}
+
+Return JSON: {{"reply": "..."}}"""
+

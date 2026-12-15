@@ -16,6 +16,8 @@ from app.config import settings  # noqa: E402
 
 settings.AI_MODE = "mock"
 settings.OLLAMA_FALLBACK = False
+# Always test on the MongoDB of this computer (never the cloud database in .env).
+settings.MONGODB_URI = os.getenv("TEST_MONGODB_URI", "mongodb://127.0.0.1:27017")
 settings.MONGODB_DB = settings.MONGODB_DB + "_test"
 
 from app import odm  # noqa: E402
@@ -191,6 +193,11 @@ def test_full_workflow(c):
     # ---- chatbot, users, settings
     ok(c.post("/api/chat", json={"message": "hard questions from unit 2"}, headers=fac))
     ok(c.post("/api/chat", json={"message": "syllabus unit 1 topics"}, headers=stu))
+    hi = ok(c.post("/api/chat", json={"message": "hi"}, headers=stu))
+    assert hi["intent"] == "chat" and hi["results"] == [] and hi["reply"]
+    follow = ok(c.post("/api/chat", json={"message": "and what is a CO?", "history": [
+        {"role": "user", "text": "hi"}, {"role": "assistant", "text": hi["reply"]}]}, headers=fac))
+    assert follow["reply"]
     u = ok(c.post("/api/users", json={"name": "New Faculty", "email": "nf@ptlee.edu.in", "password": "Password@1",
                                       "role": "faculty", "department_id": ce["id"]}, headers=admin), 201)
     ok(c.put(f"/api/users/{u['id']}", json={"is_active": False}, headers=admin))

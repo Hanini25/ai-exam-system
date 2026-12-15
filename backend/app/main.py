@@ -149,4 +149,5 @@ if settings.FRONTEND_DIST.joinpath("index.html").exists():
         f = (_dist / full_path).resolve()
         if full_path and f.is_file() and _dist.resolve() in f.parents:
             return FileResponse(f)  # manifest, icons, demo sample sheet ...
-        return FileResponse(_dist / "index.html")  # React Router handles the page
+        # no-cache: browsers / installed phone apps always check for a new version of the page
+        return FileResponse(_dist / "index.html", headers={"Cache-Control": "no-cache"})  # React Router handles the page

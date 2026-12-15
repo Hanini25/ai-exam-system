@@ -125,6 +125,10 @@ class Summary(BaseModel):
     summary: str
 
 
+class ChatReply(BaseModel):
+    reply: str
+
+
 class ExtractedUnit(BaseModel):
     unit_no: int
     title: str
@@ -581,11 +585,13 @@ def evaluate_answer(*, question: str, model_answer: str, marking_points: list[di
 
 
 # =========================================================================== M20
-def parse_search_query(message: str, subjects: list[dict]) -> SearchFilters:
+def parse_search_query(message: str, subjects: list[dict], history: list[dict] | None = None) -> SearchFilters:
     if is_mock():
         return _mock_parse(message, subjects)
+    recent = "\n".join(f"{'USER' if h.get('role') == 'user' else 'ASSISTANT'}: {str(h.get('text', ''))[:300]}"
+                       for h in (history or [])[-4:]) or "(none)"
     prompt = prompts.PARSE_SEARCH.format(
-        message=message[:500],
+        recent=recent, message=message[:500],
         subjects=", ".join(f"{s['code']} - {s['name']}" for s in subjects) or "(none)")
     try:
         return _call_json(prompt, SearchFilters, temperature=0.0, system=None)
@@ -604,6 +610,45 @@ def summarise_results(message: str, result_lines: list[str]) -> str:
         return out.summary
     except AIServiceError:
         return f"Found {len(result_lines)} matching result(s)."
+
+
+ROLE_RULES = {
+    "student": "This user is a STUDENT: help them learn and prepare. Never reveal or guess questions of upcoming or "
+               "unreleased exams; only released papers appear in search results.",
+    "faculty": "This user is FACULTY: you may help with setting questions, answer keys, rubrics and CO-PO mapping.",
+    "reviewer": "This user is the HOD / reviewer: help with reviewing papers, quality, CO-PO coverage and reports.",
+    "admin": "This user is the ADMIN: help with setup, users, settings and reports.",
+}
+
+
+def chat_reply(message: str, history: list[dict], result_lines: list[str] | None, role: str, name: str) -> str:
+    """A real conversational answer (Gemini, or the local model). `result_lines` are search results the
+    user is already allowed to see (None = plain conversation, no search was made)."""
+    first = (name or "").split(" ")[0] or "there"
+    if is_mock():
+        return _mock_chat(message, result_lines, first)
+    hist = "\n".join(f"{'USER' if h.get('role') == 'user' else 'ASSISTANT'}: {str(h.get('text', ''))[:600]}"
+                     for h in (history or [])[-8:]) or "(new conversation)"
+    context = ""
+    if result_lines is not None:
+        context = ("SEARCH RESULTS from the college database (" + str(len(result_lines)) + " found):\n"
+                   + ("\n".join(f"- {r[:300]}" for r in result_lines[:15]) or "(none)") + "\n\n")
+    system = prompts.CHAT_SYSTEM.format(role=role, name=name or "user",
+                                        role_rule=ROLE_RULES.get(role, ROLE_RULES["student"]))
+    try:
+        out: ChatReply = _call_json(prompts.CHAT_TURN.format(history=hist, context=context, message=message[:2000]),
+                                    ChatReply, temperature=0.6, system=system, budget=40)
+        return out.reply.strip() or _mock_chat(message, result_lines, first)
+    except AIServiceError as exc:
+        return f"Sorry, I could not reach the AI right now. {exc}"
+
+
+def _mock_chat(message: str, result_lines: list[str] | None, first: str) -> str:
+    if result_lines is not None:
+        return (f"I found {len(result_lines)} matching result(s)." if result_lines
+                else "I could not find anything matching that. Try other words, a unit number or a CO.")
+    return (f"Hi {first}! I'm the AI assistant of the AI Exam System. The app is in offline demo mode right now, "
+            "so I can only search your exam data. Switch the AI engine to Gemini in Settings for full answers.")
 
 
 # =========================================================================== M3
@@ -802,9 +847,16 @@ def _mock_evaluate(marking_points: list[dict], answer: str) -> EvaluationOut:
                          feedback="Offline estimate only. Faculty must verify.")
 
 
+_SEARCH_WORDS = re.compile(r"\b(find|show|list|search|get|give me|question bank|questions?|papers?|syllabus|topics?|"
+                           r"unit\s*\d|co\s*\d|mcq|marks?)\b")
+
+
 def _mock_parse(message: str, subjects: list[dict]) -> SearchFilters:
     m = message.lower()
     f = SearchFilters()
+    if not _SEARCH_WORDS.search(m):
+        f.intent = "chat"  # greeting / general question: answer it, do not search
+        return f
     if any(w in m for w in ("paper", "previous year", "old question")):
         f.intent = "papers"
     elif any(w in m for w in ("syllabus", "topic", "topics")) and "question" not in m:
