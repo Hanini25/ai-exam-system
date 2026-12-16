@@ -142,6 +142,16 @@ if settings.FRONTEND_DIST.joinpath("index.html").exists():
     if (_dist / "assets").exists():
         app.mount("/assets", StaticFiles(directory=_dist / "assets"), name="assets")
 
+    @app.get("/manifest.webmanifest", include_in_schema=False)
+    def manifest():
+        """On a computer (not the online server) the phone icon gets its own name, so the two icons differ."""
+        import json
+        import os
+        data = json.loads((_dist / "manifest.webmanifest").read_text())
+        if not (os.getenv("RENDER") or os.getenv("FRONTEND_DIST")):
+            data.update(name="AI Exam – My Mac (Ollama)", short_name="AI Exam Mac", id="/?app=mac")
+        return JSONResponse(data, media_type="application/manifest+json", headers={"Cache-Control": "no-cache"})
+
     @app.get("/{full_path:path}", include_in_schema=False)
     def spa(full_path: str):
         if full_path.startswith("api/"):

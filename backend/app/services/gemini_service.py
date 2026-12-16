@@ -317,14 +317,22 @@ def _call_json(prompt, schema: type[BaseModel], temperature: float = 0.4,
     """
     import time
 
+    ollama_failed = False
     if is_ollama():
-        return _ollama_json(prompt, schema, temperature, system)
+        try:
+            return _ollama_json(prompt, schema, temperature, system)
+        except AIServiceError as exc:
+            # Ollama closed, too slow, or no vision model for photos: use Gemini as the backup
+            if not settings.GEMINI_API_KEY:
+                raise
+            log.info("Ollama could not answer (%s) - using Gemini as backup", str(exc)[:160])
+            ollama_failed = True
     try:
         from google.genai import types
 
         client = _get_client()
     except AIServiceError:
-        if _ollama_available():  # no Gemini key: use the local model instead
+        if not ollama_failed and _ollama_available():  # no Gemini key: use the local model instead
             return _ollama_json(prompt, schema, temperature, system)
         raise
     configured = [settings.GEMINI_MODEL] + [m for m in settings.GEMINI_FALLBACK_MODELS if m != settings.GEMINI_MODEL]
@@ -393,7 +401,7 @@ def _call_json(prompt, schema: type[BaseModel], temperature: float = 0.4,
         if out is not None:
             return out
     msg = str(last_error)
-    if _ollama_available():  # Google busy / out of quota: keep working with the local model
+    if not ollama_failed and _ollama_available():  # Google busy / out of quota: keep working with the local model
         log.info("Gemini unavailable (%s) - using local Ollama model %s", msg[:120], settings.OLLAMA_MODEL)
         try:
             return _ollama_json(prompt, schema, temperature, system)

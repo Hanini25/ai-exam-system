@@ -4,7 +4,7 @@ import { Spinner, useFetch, useToast } from "./ui";
 import Icon from "./Icon";
 
 const ENGINES = [
-  { mode: "ollama", ico: "laptop", title: "Ollama (on this Mac)", desc: "Free and private: runs on this computer, no internet or API key needed. Slower on CPU (about 30–90 s per request)." },
+  { mode: "ollama", ico: "laptop", title: "Ollama (on this Mac)", desc: "Free and private: runs on this computer, no internet or API key needed. Slower on CPU (about 30–90 s per request). If Ollama is closed, Gemini answers instead." },
   { mode: "gemini", ico: "cloud", title: "Google Gemini (online)", desc: "Fast and best quality, reads handwriting photos. Needs internet and a GEMINI_API_KEY. Free tier has a daily limit." },
   { mode: "mock", ico: "desktop", title: "Offline demo", desc: "No AI. Fixed sample answers, useful for demos and testing without a model." },
 ];

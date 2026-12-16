@@ -90,6 +90,7 @@ export default function Layout() {
             </button>
           )}
           <div className="topbar-college">P.T. Lee Chengalvaraya Naicker Polytechnic College</div>
+          <WhereChip />
           <div className="topbar-app">AI Exam System</div>
           <div className="topbar-right" style={{ position: "relative" }}>
             <ThemeToggle />
@@ -123,6 +124,22 @@ export default function Layout() {
       {pwOpen && <ChangePassword onClose={() => setPwOpen(false)} />}
       {phoneOpen && <PhoneLink onClose={() => setPhoneOpen(false)} />}
     </div>
+  );
+}
+
+/** Shows which copy is open: the online site (Gemini) or the Mac (Ollama, Gemini as backup). */
+function WhereChip() {
+  const [h, setH] = useState(null);
+  useEffect(() => { fetch("/api/health").then((r) => r.json()).then(setH).catch(() => {}); }, []);
+  const onMac = !/onrender\.com$/.test(window.location.hostname);
+  if (!h) return null;
+  const ai = h.ai_mode === "ollama" ? "Ollama" : h.ai_mode === "gemini" ? "Gemini" : "Offline demo";
+  return (
+    <span className={`where-chip ${onMac ? "mac" : "online"}`} title={onMac
+      ? "This is the copy on your Mac (home Wi-Fi). AI: Ollama, with Gemini as backup."
+      : "This is the online site. AI: Gemini."}>
+      <Icon n={onMac ? "laptop" : "cloud"} /> {onMac ? "My Mac" : "Online"} · {ai}
+    </span>
   );
 }
 
