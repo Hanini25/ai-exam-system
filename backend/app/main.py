@@ -127,8 +127,12 @@ def health():
     except Exception:  # noqa: BLE001
         db_ok = False
     model = {"ollama": settings.OLLAMA_MODEL, "gemini": settings.GEMINI_MODEL}.get(settings.AI_MODE, "offline demo")
-    return {"status": "ok" if db_ok else "database_unreachable", "ai_mode": settings.AI_MODE, "model": model,
-            "database": describe(settings.MONGODB_URI)["label"], "database_ok": db_ok}
+    out = {"status": "ok" if db_ok else "database_unreachable", "ai_mode": settings.AI_MODE, "model": model,
+           "database": describe(settings.MONGODB_URI)["label"], "database_ok": db_ok}
+    from .services import gemini_service as ai
+    if ai.is_hosted():  # online server: can it reach Ollama on the user's Mac right now?
+        out["mac_ollama_online"] = bool(ai.remote_ollama())
+    return out
 
 
 # ---------------------------------------------------------------- cloud mode: serve the React app

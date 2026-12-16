@@ -38,6 +38,9 @@ export default function Chatbot() {
       ? `Hi ${firstName(user.name)}! I'm your AI assistant. Ask me anything – explain a topic, help you revise, or find released previous papers.`
       : `Hi ${firstName(user.name)}! I'm your AI assistant. Ask me anything, or ask me to find questions, papers or syllabus topics.` },
   ]);
+  const onMac = !/onrender\.com$/.test(window.location.hostname);
+  const [engine, setEngine] = useState(() => localStorage.getItem("aes_engine") || (onMac ? "ollama" : "gemini"));
+  const [where, setWhere] = useState(null);
   const recRef = useRef(null);
   const bodyRef = useRef(null);
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -45,6 +48,17 @@ export default function Chatbot() {
   useEffect(() => {
     bodyRef.current?.scrollTo(0, bodyRef.current.scrollHeight);
   }, [msgs, busy]);
+
+  // Is Ollama (this Mac, or the Mac behind the relay) reachable right now?
+  useEffect(() => {
+    if (!open) return;
+    api.get("/ai/where").then((r) => setWhere(r.data)).catch(() => setWhere(null));
+  }, [open]);
+
+  function pickEngine(e) {
+    setEngine(e);
+    localStorage.setItem("aes_engine", e);
+  }
 
   // The phone's back button / swipe closes the assistant instead of leaving the page.
   useEffect(() => {
@@ -69,9 +83,9 @@ export default function Chatbot() {
     setBusy(true);
     try {
       const history = msgs.slice(1).slice(-8).map((x) => ({ role: x.from === "user" ? "user" : "assistant", text: x.text }));
-      const r = await api.post("/chat", { message: m, summarise: true, history }, { timeout: 90000 });
+      const r = await api.post("/chat", { message: m, summarise: true, history, engine }, { timeout: 150000 });
       setMsgs((x) => [...x, { from: "bot", text: r.data.reply || r.data.summary || `${r.data.results.length} result(s)`,
-        results: r.data.results, filters: r.data.filters }]);
+        results: r.data.results, filters: r.data.filters, engine: r.data.engine, asked: engine }]);
     } catch (e) {
       setMsgs((x) => [...x, { from: "bot", text: errMsg(e) }]);
     } finally {
@@ -122,10 +136,24 @@ export default function Chatbot() {
             </div>
             <button className="chat-close" onClick={closeChat} aria-label="Close assistant"><Icon n="x" /> Close</button>
           </div>
+          <div className="engine-switch" role="group" aria-label="AI model">
+            <button className={engine === "gemini" ? "on" : ""} aria-pressed={engine === "gemini"} onClick={() => pickEngine("gemini")}>
+              <Icon n="cloud" /> Gemini <span className="muted small">fast</span></button>
+            <button className={engine === "ollama" ? "on" : ""} aria-pressed={engine === "ollama"} onClick={() => pickEngine("ollama")}>
+              <span className={`dot-live ${where?.ollama_online ? "up" : "down"}`} aria-hidden="true" />
+              <Icon n="laptop" /> Ollama <span className="muted small">{where ? (where.ollama_online ? "Mac online" : "Mac offline") : "…"}</span></button>
+          </div>
+          {engine === "ollama" && where && !where.ollama_online && (
+            <div className="engine-note small">Your Mac is offline, so Gemini will answer. Start <b>Start Exam App</b> on the Mac to use Ollama.</div>
+          )}
           <div className="chat-body" ref={bodyRef}>
             {msgs.map((m, i) => (
               <div key={i} className={`msg ${m.from === "user" ? "msg-user" : "msg-bot"}`}>
                 {m.from === "bot" ? <Rich text={m.text} /> : <div>{m.text}</div>}
+                {m.from === "bot" && m.engine && (
+                  <div className="answered-by">{m.engine === "ollama" ? "Answered by Ollama (your Mac)" : "Answered by Gemini"}
+                    {m.asked === "ollama" && m.engine === "gemini" ? " · your Mac was not reachable" : ""}</div>
+                )}
                 {m.results?.slice(0, 12).map((c, j) => (
                   <div key={j} className="result-card" style={{ cursor: c.paper_id || c.question_id ? "pointer" : "default" }}
                     onClick={() => openCard(c)}>
@@ -138,7 +166,8 @@ export default function Chatbot() {
                 {m.results?.length > 12 && <div className="small muted mt-s">+ {m.results.length - 12} more</div>}
               </div>
             ))}
-            {busy && <div className="msg msg-bot"><Spinner /> Thinking…</div>}
+            {busy && <div className="msg msg-bot"><Spinner /> {engine === "ollama" && where?.ollama_online
+              ? "Thinking on your Mac… (30–90 s)" : "Thinking…"}</div>}
           </div>
           <div className="chat-input">
             {SpeechRec && (

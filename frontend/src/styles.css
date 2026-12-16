@@ -1021,3 +1021,16 @@ button.user-chip { border: none; background: transparent; font: inherit; color: 
 .where-chip.mac { color: var(--purple); border-color: color-mix(in srgb, var(--purple) 35%, transparent); background: var(--purple-soft); }
 .where-chip.online { color: var(--info); border-color: color-mix(in srgb, var(--info) 30%, transparent); background: var(--info-soft); }
 @media (max-width: 760px) { .where-chip { font-size: 11.5px; padding: 3px 8px; } }
+
+/* assistant: Gemini / Ollama switch */
+.engine-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.engine-switch button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; padding: 4px 8px;
+  border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text-2); font: inherit;
+  font-size: 13px; font-weight: 700; cursor: pointer; flex-wrap: wrap; }
+.engine-switch button.on { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+.engine-switch .ico { width: 16px; height: 16px; }
+.dot-live { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.dot-live.up { background: #1fae4a; box-shadow: 0 0 0 3px color-mix(in srgb, #1fae4a 25%, transparent); }
+.engine-note { padding: 6px 12px; background: var(--warning-soft); color: var(--warning); border-bottom: 1px solid var(--border); }
+.answered-by { margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+@media (max-width: 760px) { .engine-switch button { min-height: 44px; } }

@@ -45,9 +45,12 @@ def chat(data: ChatIn, db: Session = Depends(get_db), user: User = Depends(get_c
     history = [h.model_dump() for h in data.history]
     if intent not in ("questions", "papers", "syllabus"):
         # plain conversation: a real AI answer, no database search
-        reply = ai.chat_reply(data.message, history, None, user.role, user.name)
-        log_action(db, user.id, "chat_message", "chat", None, {"message": data.message[:200]})
-        return {"filters": f.model_dump(), "intent": "chat", "results": [], "summary": reply, "reply": reply}
+        with ai.engine_override(data.engine):
+            reply = ai.chat_reply(data.message, history, None, user.role, user.name)
+            used = ai.answered_by()
+        log_action(db, user.id, "chat_message", "chat", None, {"message": data.message[:200], "engine": used})
+        return {"filters": f.model_dump(), "intent": "chat", "results": [], "summary": reply, "reply": reply,
+                "engine": used}
     if user.role == "student" and intent == "questions":
         intent = "papers"  # students cannot browse the question bank (it contains upcoming exam questions)
 
@@ -124,7 +127,11 @@ def chat(data: ChatIn, db: Session = Depends(get_db), user: User = Depends(get_c
     summary = None
     if data.summarise:
         # Only the results this user may already see are sent to the AI.
-        summary = ai.chat_reply(data.message, history, [f"{c['title']} ({c['subtitle']})" for c in cards],
-                                user.role, user.name)
+        with ai.engine_override(data.engine):
+            summary = ai.chat_reply(data.message, history, [f"{c['title']} ({c['subtitle']})" for c in cards],
+                                    user.role, user.name)
+            used = ai.answered_by()
+    else:
+        used = None
     log_action(db, user.id, "chat_search", "chat", None, {"message": data.message[:200], "results": len(cards)})
-    return {"filters": f.model_dump(), "intent": intent, "results": cards, "summary": summary}
+    return {"filters": f.model_dump(), "intent": intent, "results": cards, "summary": summary, "engine": used}

@@ -14,11 +14,14 @@ AI engines (AI_MODE in .env, or Admin -> Settings -> AI engine):
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
+import os
 import random
 import re
 import zlib
+from contextlib import contextmanager
 from typing import Optional
 
 import numpy as np
@@ -149,12 +152,75 @@ def _normalise_choice(value: str | None, allowed: list[str], default: str) -> st
     return default
 
 
+# Per-request engine choice (the assistant's Gemini / Ollama switch) and which engine really answered.
+_ENGINE: contextvars.ContextVar[str | None] = contextvars.ContextVar("ai_engine", default=None)
+_ANSWERED_BY: contextvars.ContextVar[str | None] = contextvars.ContextVar("ai_answered_by", default=None)
+
+
+@contextmanager
+def engine_override(engine: str | None):
+    """Use `engine` ("gemini" / "ollama") for the AI calls inside this block only."""
+    token = _ENGINE.set(engine if engine in ("gemini", "ollama") else None)
+    _ANSWERED_BY.set(None)
+    try:
+        yield
+    finally:
+        _ENGINE.reset(token)
+
+
+def answered_by() -> str | None:
+    return _ANSWERED_BY.get()
+
+
+def _mode() -> str:
+    return _ENGINE.get() or settings.AI_MODE
+
+
 def is_mock() -> bool:
-    return settings.AI_MODE == "mock"
+    return _mode() == "mock"
 
 
 def is_ollama() -> bool:
-    return settings.AI_MODE == "ollama"
+    return _mode() == "ollama"
+
+
+def is_hosted() -> bool:
+    """True on the online server (Render): Ollama is reached on the user's Mac through the relay tunnel."""
+    return bool(os.getenv("RENDER") or os.getenv("FRONTEND_DIST"))
+
+
+_remote_cache: dict = {"at": 0.0, "val": None}
+
+
+def remote_ollama(max_age_seconds: int = 150) -> dict | None:
+    """The Mac's relay (address + key) if it sent a heartbeat recently, else None. Cached for 15 s."""
+    import time
+    from datetime import datetime, timezone
+    if time.monotonic() - _remote_cache["at"] < 15:
+        return _remote_cache["val"]
+    val = None
+    try:
+        from ..odm import database
+        doc = database()["remote_ollama"].find_one({"_id": "mac"})
+        if doc and doc.get("url") and doc.get("key") and doc.get("updated_at"):
+            age = (datetime.now(timezone.utc).replace(tzinfo=None) - doc["updated_at"]).total_seconds()
+            if age <= max_age_seconds:
+                val = {"url": doc["url"].rstrip("/"), "key": doc["key"], "model": doc.get("model")}
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Could not read the Mac relay address: %s", str(exc)[:160])
+    _remote_cache.update(at=time.monotonic(), val=val)
+    return val
+
+
+def _ollama_target() -> tuple[str, dict, str, float]:
+    """(base url, headers, model, timeout) of the Ollama to use: this computer, or the user's Mac via the relay."""
+    if is_hosted():
+        r = remote_ollama()
+        if not r:
+            raise AIServiceError("Your Mac is offline (start 'Start Exam App' on the Mac to use Ollama).")
+        # Cloudflare quick tunnels end requests after 100 s
+        return r["url"], {"x-relay-key": r["key"]}, r.get("model") or settings.OLLAMA_MODEL, 95.0
+    return settings.OLLAMA_URL, {}, settings.OLLAMA_MODEL, float(settings.OLLAMA_TIMEOUT_SECONDS)
 
 
 # =========================================================================== Ollama (local AI)
@@ -162,7 +228,9 @@ def ollama_status() -> dict:
     """Is the local Ollama server running and which models are installed?"""
     import httpx
     try:
-        r = httpx.get(f"{settings.OLLAMA_URL}/api/tags", timeout=3)
+        base, headers, _model, _t = _ollama_target()
+        r = httpx.get(f"{base}/api/tags", headers=headers, timeout=3 if not headers else 8)
+        r.raise_for_status()
         names = [m.get("name", "") for m in r.json().get("models", [])]
         want = settings.OLLAMA_MODEL if ":" in settings.OLLAMA_MODEL else settings.OLLAMA_MODEL + ":latest"
         return {"running": True, "models": names, "model": settings.OLLAMA_MODEL, "model_ready": want in names,
@@ -205,7 +273,7 @@ def _ollama_json(prompt, schema: type[BaseModel], temperature: float = 0.4,
     import httpx
 
     text, images = _split_parts(prompt)
-    model = settings.OLLAMA_MODEL
+    base, headers, model, timeout = _ollama_target()
     if images:
         if not settings.OLLAMA_VISION_MODEL:
             raise AIServiceError("Reading photos with the local AI needs a vision model. Run "
@@ -226,12 +294,14 @@ def _ollama_json(prompt, schema: type[BaseModel], temperature: float = 0.4,
         body = {"model": model, "stream": False, "format": fmt, "messages": messages,
                 "options": {"temperature": temperature, "num_ctx": 8192}, "keep_alive": "30m"}
         try:
-            r = httpx.post(f"{settings.OLLAMA_URL}/api/chat", json=body, timeout=settings.OLLAMA_TIMEOUT_SECONDS)
+            r = httpx.post(f"{base}/api/chat", json=body, headers=headers, timeout=timeout)
         except httpx.ConnectError as exc:
             raise AIServiceError("The local AI (Ollama) is not running. Open the Ollama app, "
                                  "or switch the AI engine to Gemini in Settings.") from exc
         except httpx.TimeoutException as exc:
             raise AIServiceError("The local AI took too long. Try fewer questions at a time.") from exc
+        if r.status_code in (401, 502, 503, 530):  # relay key refused / tunnel or Mac gone
+            raise AIServiceError("Your Mac's Ollama could not be reached right now.")
         if r.status_code == 404:
             raise AIServiceError(f"The local model '{model}' is not installed. Run: ollama pull {model}")
         if r.status_code >= 400:
@@ -245,6 +315,7 @@ def _ollama_json(prompt, schema: type[BaseModel], temperature: float = 0.4,
                 raw = json.dumps({next(iter(schema.model_fields)): json.loads(raw)})
             out = schema.model_validate_json(raw)
             log.info("Ollama %s via %s ok", schema.__name__, model)
+            _ANSWERED_BY.set("ollama")
             return out
         except (ValidationError, json.JSONDecodeError, ValueError) as exc:
             last_error = exc
@@ -368,7 +439,9 @@ def _call_json(prompt, schema: type[BaseModel], temperature: float = 0.4,
                     raw = raw.strip("`").removeprefix("json").strip()
                 if raw.startswith("[") and len(schema.model_fields) == 1:  # bare list -> {"field": [...]}
                     raw = json.dumps({next(iter(schema.model_fields)): json.loads(raw)})
-                return schema.model_validate_json(raw)
+                out = schema.model_validate_json(raw)
+                _ANSWERED_BY.set("gemini")
+                return out
             except (ValidationError, json.JSONDecodeError, ValueError) as exc:
                 last_error = exc
                 log.warning("Gemini %s returned invalid JSON (attempt %s): %s", model, attempt + 1, exc)
@@ -681,7 +754,8 @@ def embedding_model_name() -> str:
 
 def _ollama_embed(texts: list[str]) -> list[list[float]]:
     import httpx
-    r = httpx.post(f"{settings.OLLAMA_URL}/api/embed", json={"model": settings.OLLAMA_EMBED_MODEL, "input": texts},
+    base, headers, _m, _t = _ollama_target()
+    r = httpx.post(f"{base}/api/embed", headers=headers, json={"model": settings.OLLAMA_EMBED_MODEL, "input": texts},
                    timeout=settings.OLLAMA_TIMEOUT_SECONDS)
     r.raise_for_status()
     return r.json()["embeddings"]

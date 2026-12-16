@@ -281,3 +281,4 @@ class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     summarise: bool = True
     history: list[ChatTurnIn] = Field(default_factory=list, max_length=20)
+    engine: Optional[str] = None  # "gemini" / "ollama" (assistant switch); None = the app's setting

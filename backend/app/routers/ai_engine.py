@@ -27,6 +27,18 @@ def _status() -> dict:
             "embedding_model": ai.embedding_model_name()}
 
 
+@router.get("/where")
+def where(_: User = Depends(require_role(*STAFF, "student"))):
+    """For the assistant's Gemini / Ollama switch: is Ollama reachable from here right now?"""
+    if ai.is_hosted():
+        r = ai.remote_ollama()
+        return {"hosted": True, "ollama_online": bool(r), "ollama_model": (r or {}).get("model"),
+                "gemini": bool(settings.GEMINI_API_KEY), "default": settings.AI_MODE}
+    o = ai.ollama_status()
+    return {"hosted": False, "ollama_online": o["model_ready"], "ollama_model": o["model"],
+            "gemini": bool(settings.GEMINI_API_KEY), "default": settings.AI_MODE}
+
+
 @router.get("/status")
 def status(_: User = Depends(require_role(*STAFF, "student"))):
     return _status()
