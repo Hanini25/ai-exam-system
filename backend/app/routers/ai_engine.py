@@ -1,4 +1,6 @@
 """Choose the AI engine: Google Gemini (online), Ollama (free local model on this computer) or offline mock."""
+import os
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
@@ -13,8 +15,13 @@ from ..services.audit import log_action
 router = APIRouter(prefix="/api/ai", tags=["AI engine"])
 
 
+def _hosted() -> bool:
+    """True on the online server (Render): no local Ollama there, and the engine is set in Render's settings."""
+    return bool(os.getenv("RENDER") or os.getenv("FRONTEND_DIST"))
+
+
 def _status() -> dict:
-    return {"mode": settings.AI_MODE, "gemini": {"configured": bool(settings.GEMINI_API_KEY),
+    return {"mode": settings.AI_MODE, "hosted": _hosted(), "gemini": {"configured": bool(settings.GEMINI_API_KEY),
                                                 "model": settings.GEMINI_MODEL},
             "ollama": ai.ollama_status(), "ollama_fallback": settings.OLLAMA_FALLBACK,
             "embedding_model": ai.embedding_model_name()}
@@ -45,6 +52,8 @@ def set_engine(data: EngineIn, request: Request, db: Session = Depends(get_db),
     mode = data.mode.lower()
     if mode not in ("gemini", "ollama", "mock"):
         raise HTTPException(422, "mode must be gemini, ollama or mock")
+    if mode == "ollama" and _hosted():
+        raise HTTPException(422, "Ollama runs only when the app runs on your own computer. The online site uses Gemini.")
     if mode == "gemini" and not settings.GEMINI_API_KEY:
         raise HTTPException(422, "Add GEMINI_API_KEY to backend/.env first.")
     if data.ollama_model:
@@ -55,8 +64,9 @@ def set_engine(data: EngineIn, request: Request, db: Session = Depends(get_db),
     settings.AI_MODE = mode
     if data.ollama_fallback is not None:
         settings.OLLAMA_FALLBACK = data.ollama_fallback
-    _write_env({"AI_MODE": mode, "OLLAMA_MODEL": settings.OLLAMA_MODEL,
-                "OLLAMA_FALLBACK": "true" if settings.OLLAMA_FALLBACK else "false"})
+    if not _hosted():  # online, the engine comes from Render's AI_MODE setting (a .env file would be lost)
+        _write_env({"AI_MODE": mode, "OLLAMA_MODEL": settings.OLLAMA_MODEL,
+                    "OLLAMA_FALLBACK": "true" if settings.OLLAMA_FALLBACK else "false"})
     log_action(db, admin.id, "set_ai_engine", "system", None, {"mode": mode, "model": settings.OLLAMA_MODEL},
                request)
     return _status()
