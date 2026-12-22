@@ -1,7 +1,7 @@
 """Module 1: Authentication and role management."""
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from ..odm import or_
-from ..odm import Session
+from ..odm import IntegrityError, Session
 
 from ..auth.deps import get_current_user, require_role
 from ..auth.security import create_access_token, hash_password, verify_password
@@ -113,3 +113,28 @@ def update_user(user_id: int, data: UserUpdate, request: Request, admin: User = 
     log_action(db, admin.id, "update_user", "user", u.id,
                {**changes, "password_reset": bool(pw)}, request)
     return user_dict(u)
+
+
+@router.delete("/users/{user_id}")
+def delete_user(user_id: int, request: Request, admin: User = Depends(require_role("admin")),
+                db: Session = Depends(get_db)):
+    """Deletes an account that has no exam records. Accounts with test attempts or review comments are kept
+    (deactivate them instead, so marks and the review history stay intact)."""
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(404, "User not found")
+    if u.id == admin.id:
+        raise HTTPException(400, "You cannot delete your own account")
+    if u.role == "admin" and db.query(User).filter(User.role == "admin", User.is_active.is_(True)).count() <= 1:
+        raise HTTPException(400, "The last admin account cannot be deleted")
+    name = f"{u.name} ({u.email})"
+    try:
+        db.delete(u)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "This account has exam records (test attempts or review comments). "
+                                 "Deactivate it instead, so marks and history are kept.")
+    log_action(db, admin.id, "delete_user", "user", user_id, {"user": name}, request)
+    return {"ok": True}
+

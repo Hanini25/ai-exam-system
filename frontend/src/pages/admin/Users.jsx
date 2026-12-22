@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import api from "../../api/client";
-import { Btn, Empty, Field, fmtDate, Loading, Modal, PageHeader, Pagination, useAction, useFetch } from "../../components/ui";
+import { Btn, Empty, Field, fmtDate, Loading, Modal, PageHeader, Pagination, useAction, useConfirm, useFetch } from "../../components/ui";
+import { useAuth } from "../../context/AuthContext";
+import Icon from "../../components/Icon";
 
 const ROLE_BADGE = { admin: "b-purple", faculty: "b-blue", reviewer: "b-amber", student: "b-green" };
 
@@ -13,6 +15,8 @@ export default function Users() {
   const [departments, setDepartments] = useState([]);
   const [semesters, setSemesters] = useState([]);
   const [busy, run] = useAction();
+  const confirm = useConfirm();
+  const { user: me } = useAuth();
   const q = new URLSearchParams({ page, size: 20, ...(role && { role }), ...(search && { search }) });
   const { data, loading, reload } = useFetch(`/users?${q}`);
 
@@ -20,6 +24,13 @@ export default function Users() {
     api.get("/departments").then((r) => setDepartments(r.data));
     api.get("/semesters").then((r) => setSemesters(r.data)).catch(() => {});
   }, []);
+
+  async function remove(u) {
+    if (!(await confirm({ title: `Delete ${u.name}?`, danger: true, confirmText: "Delete",
+      message: `${u.email} will be deleted permanently. Accounts with test attempts or review comments cannot be deleted – `
+        + "deactivate them instead, so marks and history are kept." }))) return;
+    if (await run(`del${u.id}`, () => api.delete(`/users/${u.id}`), "User deleted")) reload();
+  }
 
   async function save() {
     const body = { ...editing, department_id: editing.department_id ? Number(editing.department_id) : null,
@@ -67,7 +78,9 @@ export default function Users() {
                     <td>{u.department || "-"}</td><td>{u.register_no || "-"}</td><td className="small">{u.semester || "-"}</td>
                     <td>{u.is_active ? <span className="badge b-green">Active</span> : <span className="badge b-red">Inactive</span>}</td>
                     <td className="small muted">{fmtDate(u.created_at, false)}</td>
-                    <td><button className="btn btn-xs" onClick={() => setEditing({ ...u })}>Edit</button></td>
+                    <td className="nowrap"><button className="btn btn-xs" onClick={() => setEditing({ ...u })}>Edit</button>{" "}
+                      {u.id !== me.id && <Btn className="btn-xs btn-danger" busy={busy === `del${u.id}`} aria-label={`Delete ${u.name}`}
+                        title="Delete" onClick={() => remove(u)}><Icon n="trash" /></Btn>}</td>
                   </tr>
                 ))}
               </tbody>

@@ -62,10 +62,14 @@ export default function PaperDetail() {
               act("approve", () => api.post(`/papers/${paper.id}/approve`, { comment: "Approved" }), "Paper approved");
           }}><Icon n="check" /> Approve</Btn>
         </>}
-        {editable && <button className="btn btn-danger" onClick={async () => {
-          if (await confirm({ message: "Delete this draft paper?", danger: true, confirmText: "Delete" }))
-            if (await run("del", () => api.delete(`/papers/${paper.id}`), "Paper deleted")) nav("/papers");
-        }}>Delete</button>}
+        {(user.role === "admin" || (user.role === "reviewer" && paper.status !== "approved")
+          || (user.role === "faculty" && paper.created_by_id === user.id && ["draft", "rejected"].includes(paper.status))) && (
+          <button className="btn btn-danger" onClick={async () => {
+            if (await confirm({ title: "Delete this paper?", danger: true, confirmText: "Delete",
+              message: `${paper.exam_name} (Set ${paper.set_label}) will be deleted with its versions and comments. `
+                + (paper.status === "approved" ? "It is an APPROVED (official) paper. " : "") + "This cannot be undone." }))
+              if (await run("del", () => api.delete(`/papers/${paper.id}`), "Paper deleted")) nav("/papers");
+          }}><Icon n="trash" /> Delete</button>)}
       </PageHeader>
 
       {paper.status === "rejected" && <div className="alert alert-danger mb">This paper was rejected. See the Review tab for comments, then reopen it to make corrections.</div>}

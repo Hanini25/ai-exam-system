@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import api, { downloadFile } from "../../api/client";
 import { AI_NOTE, Btn, Empty, ErrorBox, Field, fmtDate, Loading, Modal, PageHeader, Tabs, useAction, useConfirm,
   useFetch } from "../../components/ui";
@@ -20,6 +20,7 @@ export default function SubjectDetail() {
       <PageHeader crumb={<Link to="/subjects">Subjects</Link>} title={`${subject.code} – ${subject.name}`}
         sub={`${subject.programme} · ${subject.semester} · ${subject.credits} credits`}>
         <Link className="btn" to="/questions">Question bank</Link>
+        {user.role === "admin" && <DeleteSubject subject={subject} />}
       </PageHeader>
       <Tabs value={tab} onChange={setTab} tabs={[{ key: "units", label: `Units & topics (${subject.units.length})` },
         { key: "cos", label: `Course Outcomes (${subject.course_outcomes.length})` }, { key: "matrix", label: "CO–PO matrix" },
@@ -283,3 +284,20 @@ function Syllabus({ subjectId, canEdit, onApplied }) {
     </div>
   );
 }
+
+
+/** Admin: delete a subject (only when it has no questions; units, topics and COs go with it). */
+function DeleteSubject({ subject }) {
+  const confirm = useConfirm();
+  const nav = useNavigate();
+  const [busy, run] = useAction();
+  return (
+    <Btn className="btn-danger" busy={busy === "del"} onClick={async () => {
+      if (!(await confirm({ title: `Delete ${subject.code}?`, danger: true, confirmText: "Delete",
+        message: `${subject.name} will be deleted with its units, topics and COs. Subjects that still have questions `
+          + "cannot be deleted (delete the questions first). This cannot be undone." }))) return;
+      if (await run("del", () => api.delete(`/subjects/${subject.id}`), "Subject deleted")) nav("/subjects");
+    }}><Icon n="trash" /> Delete subject</Btn>
+  );
+}
+

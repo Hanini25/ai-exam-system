@@ -4,14 +4,14 @@ import re
 from collections import Counter
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from ..odm import Session
+from ..odm import IntegrityError, Session
 
 from ..auth.deps import STAFF, ensure_subject_access, require_role
 from ..config import settings
 from ..database import get_db
 from ..models import (CoPoMatrix, ExamTemplate, ExportedFile, PaperQuestion, PaperVersion, ProgrammeOutcome,
                       Question, QuestionPaper, ReviewComment, Subject, User)
-from ..schemas.requests import (CommentIn, GenerateIn, ItemAddIn, ItemReplaceIn, ReorderIn, SubmitIn,
+from ..schemas.requests import (BulkIdsIn, CommentIn, GenerateIn, ItemAddIn, ItemReplaceIn, ReorderIn, SubmitIn,
                                 VersionNoteIn)
 from ..services import export_service, paper_service, qr_service, settings_service, similarity_service
 from ..services import gemini_service as ai
@@ -102,17 +102,73 @@ def get_paper(paper_id: int, request: Request, db: Session = Depends(get_db), us
     return _detail(db, p)
 
 
-@router.delete("/{paper_id}")
-def delete_paper(paper_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(editors)):
-    p = _paper(db, paper_id, user)
-    paper_service.assert_editable(p, user)
+def _delete_problem(db: Session, p: QuestionPaper, user: User) -> str | None:
+    """Why this user may NOT delete this paper (None = allowed).
+    Draft / rejected: the setter, HOD or admin. Under review: HOD or admin (the setter withdraws it first).
+    Approved (official, QR-verified): admin only. Never while an online test uses it (students' marks)."""
     from ..models import Test
     if db.query(Test).filter(Test.paper_id == p.id).count():
-        raise HTTPException(409, "An online test uses this paper")
-    db.delete(p)
-    db.commit()
-    log_action(db, user.id, "delete_paper", "paper", paper_id, None, request)
+        return "An online test uses this paper. Delete the test first."
+    if user.role == "faculty":
+        if p.created_by != user.id:
+            return "Only the setter, the HOD or the admin can delete this paper."
+        if p.status == "under_review":
+            return "It is under review. Withdraw it from review first."
+        if p.status == "approved":
+            return "Approved papers can only be deleted by the admin."
+    if user.role == "reviewer" and p.status == "approved":
+        return "Approved papers can only be deleted by the admin."
+    return None
+
+
+def _delete(db: Session, p: QuestionPaper) -> str | None:
+    """Deletes the paper with its questions list, versions and review comments. Returns a reason when other
+    records (students' practice papers, checked answer sheets) still use it."""
+    try:
+        db.delete(p)
+        db.commit()
+        return None
+    except IntegrityError as exc:
+        db.rollback()
+        msg = str(exc)
+        if "Practice" in msg:
+            return "Students have practice papers made from this paper."
+        if "ScriptCheck" in msg:
+            return "Answer sheets were checked against this paper."
+        return "Other records still use this paper."
+
+
+@router.delete("/{paper_id}")
+def delete_paper(paper_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(staff)):
+    p = _paper(db, paper_id, user)
+    if reason := _delete_problem(db, p, user):
+        raise HTTPException(409 if "test" in reason or "use" in reason else 403, reason)
+    title = f"{p.exam_name} (Set {p.set_label})"
+    if reason := _delete(db, p):
+        raise HTTPException(409, reason)
+    log_action(db, user.id, "delete_paper", "paper", paper_id, {"paper": title}, request)
     return {"ok": True}
+
+
+@router.post("/bulk-delete")
+def bulk_delete_papers(data: BulkIdsIn, request: Request, db: Session = Depends(get_db),
+                       user: User = Depends(staff)):
+    """Deletes the selected papers that may be deleted; the others are listed with the reason."""
+    deleted, skipped = [], []
+    for pid in dict.fromkeys(data.ids):
+        try:
+            p = _paper(db, pid, user)
+        except HTTPException as exc:
+            skipped.append({"id": pid, "reason": exc.detail})
+            continue
+        name = f"{p.exam_name} (Set {p.set_label})"
+        reason = _delete_problem(db, p, user) or _delete(db, p)
+        if reason:
+            skipped.append({"id": pid, "paper": name, "reason": reason})
+        else:
+            deleted.append(pid)
+    log_action(db, user.id, "delete_papers", "paper", None, {"deleted": deleted, "skipped": len(skipped)}, request)
+    return {"deleted": deleted, "skipped": skipped}
 
 
 # ---------------------------------------------------------------- editing items

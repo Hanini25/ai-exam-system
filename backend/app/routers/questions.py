@@ -143,6 +143,27 @@ def duplicate_question(qid: int, db: Session = Depends(get_db), user: User = Dep
     return question_dict(copy)
 
 
+@router.post("/questions/bulk-delete")
+def bulk_delete_questions(data: BulkIdsIn, request: Request, db: Session = Depends(get_db),
+                          user: User = Depends(editors)):
+    """Deletes the selected questions; questions used in a question paper are kept (listed with the reason)."""
+    deleted, skipped = [], []
+    for qid in dict.fromkeys(data.ids):
+        try:
+            q = _get(db, qid, user)
+        except HTTPException as exc:
+            skipped.append({"id": qid, "reason": exc.detail})
+            continue
+        if db.query(PaperQuestion).filter(PaperQuestion.question_id == q.id).count():
+            skipped.append({"id": qid, "reason": "Used in a question paper"})
+            continue
+        db.delete(q)
+        deleted.append(qid)
+    db.commit()
+    log_action(db, user.id, "delete_questions", "question", None, {"deleted": deleted}, request)
+    return {"deleted": deleted, "skipped": skipped}
+
+
 @router.post("/questions/approve")
 def approve_questions(data: BulkIdsIn, request: Request, db: Session = Depends(get_db),
                       user: User = Depends(editors)):

@@ -34,6 +34,18 @@ export default function QuestionBank() {
   const { data, loading, reload } = useFetch(subjectId ? `/questions?${qs}` : null);
   const set = (k, v) => { setF({ ...f, [k]: v }); setPage(1); };
 
+  async function deleteSelected() {
+    if (!(await confirm({ title: `Delete ${selected.length} question(s)?`, danger: true, confirmText: "Delete",
+      message: "Questions used in a question paper are kept. This cannot be undone." }))) return;
+    const r = await run("delsel", () => api.post("/questions/bulk-delete", { ids: selected }));
+    if (r) {
+      const s = r.data.skipped.length ? ` (${r.data.skipped.length} kept: used in a paper)` : "";
+      toast.success(`${r.data.deleted.length} question(s) deleted${s}`);
+      setSelected([]);
+      reload();
+    }
+  }
+
   async function approveSelected() {
     const r = await run("approve", () => api.post("/questions/approve", { ids: selected }));
     if (r) {
@@ -90,7 +102,10 @@ export default function QuestionBank() {
             </select>
           </div>
           {canEdit && selected.length > 0 && (
-            <Btn className="btn-success btn-sm" busy={busy === "approve"} onClick={approveSelected}>Approve {selected.length} selected</Btn>
+            <div className="row">
+              <Btn className="btn-success btn-sm" busy={busy === "approve"} onClick={approveSelected}>Approve {selected.length} selected</Btn>
+              <Btn className="btn-danger btn-sm" busy={busy === "delsel"} onClick={deleteSelected}><Icon n="trash" /> Delete {selected.length} selected</Btn>
+            </div>
           )}
         </div>
         {loading ? <Loading /> : !data?.items.length ? <Empty title="No questions match these filters" /> : (

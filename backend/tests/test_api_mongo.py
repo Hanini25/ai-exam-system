@@ -326,3 +326,69 @@ PART B
     cls = ok(c.get("/api/progress/class", headers=fac))
     assert any(r["badge_count"] for r in cls)
     assert c.get("/api/progress/me", headers=fac).status_code == 403
+
+
+def test_delete_rules(c):
+    """Delete options: who may delete what, bulk delete, and refused deletes change nothing."""
+    from app.odm import database
+    d = database()
+    admin = login(c, "admin@ptlee.edu.in", "Admin@123")
+    fac = login(c, "faculty1@ptlee.edu.in", "Faculty@123")
+    fac2 = login(c, "faculty2@ptlee.edu.in", "Faculty@123")
+    hod = login(c, "hod@ptlee.edu.in", "Reviewer@123")
+
+    papers = ok(c.get("/api/papers", headers=admin))
+    used_by_test = {t["paper_id"] for t in ok(c.get("/api/tests", headers=admin)) if t.get("paper_id")}
+    approved = next(p for p in papers if p["status"] == "approved")
+    # make three throwaway draft papers by copying a paper document (test database only)
+    src = d.question_papers.find_one({"_id": approved["id"]})
+    items = list(d.paper_questions.find({"paper_id": approved["id"]}))
+    new_ids = []
+    for n in range(3):
+        nid = d.question_papers.find_one(sort=[("_id", -1)])["_id"] + 1
+        copy = {k: v for k, v in src.items() if k not in ("qr_token", "content_hash", "approved_by", "approved_at")}
+        d.question_papers.insert_one({**copy, "_id": nid, "status": "draft", "exam_name": f"Extra {n}", "released": False})
+        base = (d.paper_questions.find_one(sort=[("_id", -1)]) or {"_id": 0})["_id"]
+        d.paper_questions.insert_many([{**it, "_id": base + i + 1, "paper_id": nid} for i, it in enumerate(items)])
+        new_ids.append(nid)
+    from app.odm import sync_counters
+    sync_counters()
+
+    # another faculty member cannot delete the setter's draft
+    assert c.delete(f"/api/papers/{new_ids[0]}", headers=fac2).status_code == 403
+    # the HOD can delete drafts, but not approved papers; a paper used by a test is never deleted
+    r = ok(c.post("/api/papers/bulk-delete", json={"ids": new_ids[:2] + [approved["id"]]}, headers=hod))
+    assert sorted(r["deleted"]) == sorted(new_ids[:2]) and r["skipped"][0]["id"] == approved["id"]
+    assert d.paper_questions.count_documents({"paper_id": {"$in": new_ids[:2]}}) == 0  # items went with them
+    for pid in used_by_test:
+        assert c.delete(f"/api/papers/{pid}", headers=admin).status_code == 409
+
+    # refused delete changes NOTHING: a checked answer sheet still points at the last draft
+    sc_id = (d.script_checks.find_one(sort=[("_id", -1)]) or {"_id": 0})["_id"] + 1
+    d.script_checks.insert_one({"_id": sc_id, "paper_id": new_ids[2], "student_name": "X", "images": []})
+    before = d.paper_questions.count_documents({"paper_id": new_ids[2]})
+    assert c.delete(f"/api/papers/{new_ids[2]}", headers=admin).status_code == 409
+    assert d.question_papers.count_documents({"_id": new_ids[2]}) == 1
+    assert d.paper_questions.count_documents({"paper_id": new_ids[2]}) == before > 0
+    d.script_checks.delete_one({"_id": sc_id})
+    ok(c.delete(f"/api/papers/{new_ids[2]}", headers=fac))  # the setter may delete own draft
+
+    # users: own account / accounts with exam records are refused and untouched; a new account can be deleted
+    me = ok(c.get("/api/auth/me", headers=admin))
+    assert c.delete(f"/api/users/{me['id']}", headers=admin).status_code == 400
+    student_with_attempt = d.test_attempts.find_one()["student_id"]
+    created = d.question_papers.count_documents({"created_by": {"$ne": None}})
+    assert c.delete(f"/api/users/{student_with_attempt}", headers=admin).status_code == 409
+    assert d.users.count_documents({"_id": student_with_attempt}) == 1
+    assert d.question_papers.count_documents({"created_by": {"$ne": None}}) == created  # nothing was nulled
+    u = ok(c.post("/api/users", json={"name": "Temp User", "email": "temp@ptlee.edu.in", "password": "Password@1",
+                                      "role": "faculty"}, headers=admin), 201)
+    ok(c.delete(f"/api/users/{u['id']}", headers=admin))
+    assert c.delete(f"/api/users/{u['id']}", headers=hod).status_code in (403, 404)
+
+    # question bank: bulk delete keeps questions that are used in papers
+    used_q = d.paper_questions.find_one()["question_id"]
+    q = ok(c.post("/api/questions", json={"subject_id": src["subject_id"], "text": "Temporary question to delete?",
+                                          "type": "short", "marks": 2}, headers=fac), 201)
+    r = ok(c.post("/api/questions/bulk-delete", json={"ids": [q["id"], used_q]}, headers=fac))
+    assert r["deleted"] == [q["id"]] and r["skipped"][0]["id"] == used_q

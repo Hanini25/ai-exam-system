@@ -649,9 +649,39 @@ class Session:
         # 3) deletes (with cascade / set-null / restrict rules)
         deleted, self._deleted = self._deleted, []
         for obj in deleted:
+            self._check_delete(obj)  # refuse BEFORE anything is changed (MongoDB cannot undo partial deletes)
             self._delete_now(obj)
         # relationship lists may now be out of date
         self.expire_all()
+
+    def _check_delete(self, obj: Document) -> None:
+        """Dry run of _delete_now: walks the same cascade tree and raises IntegrityError if any record
+        that is not itself being deleted still points at it with a RESTRICT rule. Changes nothing."""
+        doomed: set = set()
+        todo = [(type(obj), obj.id)]
+        while todo:  # 1) everything that would be deleted (the object + its cascades)
+            model, oid = todo.pop()
+            if (model, oid) in doomed or oid is None:
+                continue
+            doomed.add((model, oid))
+            for rel in model.__relations__.values():
+                if rel.cascade and rel.fk and not rel.local:
+                    child = rel.model
+                    key = child.fields()[rel.fk].key if rel.fk in child.fields() else rel.fk
+                    todo += [(child, d["_id"]) for d in child.collection().find({key: oid}, {"_id": 1})]
+            for other in REGISTRY.values():
+                for f in other.fields().values():
+                    if f.fk and f.fk.split(".")[0] == model.__collection__ and f.ondelete == "CASCADE":
+                        todo += [(other, d["_id"]) for d in other.collection().find({f.key: oid}, {"_id": 1})]
+        for model, oid in doomed:  # 2) RESTRICT references from records that stay
+            for other in REGISTRY.values():
+                for f in other.fields().values():
+                    if not f.fk or f.fk.split(".")[0] != model.__collection__ or f.ondelete in ("CASCADE", "SET NULL"):
+                        continue
+                    for d in other.collection().find({f.key: oid}, {"_id": 1}).limit(50):
+                        if (other, d["_id"]) not in doomed:
+                            raise IntegrityError(f"{model.__name__} {oid} is still used by {other.__collection__} "
+                                                 f"({other.__name__})")
 
     def _delete_now(self, obj: Document, seen: set | None = None) -> None:
         seen = seen if seen is not None else set()
