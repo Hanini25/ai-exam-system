@@ -382,7 +382,14 @@ def update_template(template_id: int, data: TemplateIn, db: Session = Depends(ge
 
 @router.delete("/templates/{template_id}")
 def delete_template(template_id: int, db: Session = Depends(get_db), _: User = Depends(admin_only)):
-    db.delete(db.get(ExamTemplate, template_id) or _404("Template"))
+    t = db.get(ExamTemplate, template_id) or _404("Template")
+    from ..models import QuestionPaper
+    used = db.query(QuestionPaper).filter(QuestionPaper.template_id == t.id).all()
+    if used:
+        names = ", ".join(f"{p.exam_name} (Set {p.set_label})" for p in used[:5]) + (" ..." if len(used) > 5 else "")
+        raise HTTPException(409, f"This blueprint is used by {len(used)} question paper(s): {names}. "
+                                 "Delete those papers first (Question papers page), then delete the blueprint.")
+    db.delete(t)
     _commit(db, "template")
     return {"ok": True}
 
