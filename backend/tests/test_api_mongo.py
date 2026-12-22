@@ -392,3 +392,20 @@ def test_delete_rules(c):
                                           "type": "short", "marks": 2}, headers=fac), 201)
     r = ok(c.post("/api/questions/bulk-delete", json={"ids": [q["id"], used_q]}, headers=fac))
     assert r["deleted"] == [q["id"]] and r["skipped"][0]["id"] == used_q
+
+
+def test_college_internal_assessment_format(c):
+    """The 60-mark Internal Assessment blueprint (college format) generates a correct paper and exports."""
+    fac = login(c, "faculty1@ptlee.edu.in", "Faculty@123")
+    tpl = next(t for t in ok(c.get("/api/templates", headers=fac)) if t["name"] == "Internal Assessment Test (60 marks)")
+    sid = next(s for s in ok(c.get("/api/subjects", headers=fac)) if s["name"] == "Python Programming")["id"]
+    gen = ok(c.post("/api/papers/generate", json={"subject_id": sid, "template_id": tpl["id"], "exam_name": "Model Question Paper",
+                                                  "ai_percent": 100, "sets": 1}, headers=fac), 201)
+    paper = ok(c.get(f"/api/papers/{gen['papers'][0]['id']}", headers=fac))
+    by_part = {}
+    for it in paper["items"]:
+        by_part.setdefault(it["section"], []).append(it)
+    assert [len(by_part[p]) for p in ("PART A", "PART B", "PART C")] == [20, 8, 5]
+    assert [it["question_no"] for it in paper["items"]] == list(range(1, 34))  # numbered 1-33 straight through
+    pdf = c.get(f"/api/papers/{paper['id']}/preview", headers=fac)  # the draft's PDF in the college format
+    assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF" and len(pdf.content) > 2000

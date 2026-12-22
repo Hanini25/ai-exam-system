@@ -126,7 +126,20 @@ def main(force: bool = False):
         ],
         rules={"required_units": [], "difficulty_mix": {"Easy": 40, "Medium": 40, "Hard": 20}, "bloom_mix": {},
                "require_all_cos": False})
-    db.add_all([unit_test, quiz])
+    # the college's Internal Assessment format (DOTE model question paper): 20x1 + any 5 of 8 x2 + any 3 of 5 x10 = 60
+    college_ia = ExamTemplate(
+        name="Internal Assessment Test (60 marks)", subject_id=None, total_marks=60, duration_minutes=120,
+        instructions=None,
+        sections=[
+            {"name": "PART A", "type": "mcq", "count": 20, "attempt": 20, "marks": 1, "instruction": "Answer all questions"},
+            {"name": "PART B", "type": "short", "count": 8, "attempt": 5, "marks": 2,
+             "instruction": "Answer any 5 questions"},
+            {"name": "PART C", "type": "long", "count": 5, "attempt": 3, "marks": 10,
+             "instruction": "Answer any 3 questions"},
+        ],
+        rules={"required_units": [1, 2, 3, 4, 5], "difficulty_mix": {"Easy": 30, "Medium": 50, "Hard": 20},
+               "bloom_mix": {}, "require_all_cos": True})
+    db.add_all([unit_test, quiz, college_ia])
     db.flush()
 
     # ---------------- question bank (40 questions, all approved with answer keys)

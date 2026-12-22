@@ -474,6 +474,7 @@ def export_data(db: Session, paper: QuestionPaper, with_keys: bool = False) -> d
         "subject_code": paper.subject.code, "subject_name": paper.subject.name,
         "semester": paper.subject.semester.name if paper.subject.semester else None,
         "exam_name": paper.exam_name, "exam_date": paper.exam_date, "set_label": paper.set_label,
+        "multi_set": bool(paper.group_code),
         "duration_minutes": paper.template.duration_minutes, "total_marks": paper.template.total_marks,
         "instructions": paper.template.instructions, "sections": sections, "version": paper.version,
         "approved_by": paper.approver.name if paper.approver else None,

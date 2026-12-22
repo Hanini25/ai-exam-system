@@ -37,6 +37,66 @@ def _question_lines(q: dict) -> list[str]:
     return lines
 
 
+# =============================================================== college format (DOTE model question paper)
+_NUM_WORDS = {1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 8: "Eight", 10: "Ten", 12: "Twelve",
+              15: "Fifteen", 20: "Twenty", 25: "Twenty five", 30: "Thirty"}
+_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+           "November", "December"]
+
+
+def duration_words(minutes: int) -> str:
+    """120 -> 'Two hours', 90 -> 'One and a half hours', 45 -> '45 minutes'."""
+    m = int(minutes or 0)
+    if m and m % 60 == 0:
+        h = m // 60
+        return f"{_NUM_WORDS.get(h, str(h))} hour{'s' if h > 1 else ''}"
+    if m > 60 and m % 60 == 30:
+        h = m // 60
+        return f"{_NUM_WORDS.get(h, str(h))} and a half hours"
+    return f"{m} minutes"
+
+
+def month_year(data: dict) -> str:
+    """'April 2026' from the exam date (YYYY-MM-DD), else from the approval date, else today."""
+    import datetime as _dt
+    for key in ("exam_date", "approved_at"):
+        v = data.get(key)
+        if not v:
+            continue
+        for fmt in ("%Y-%m-%d", "%d-%m-%Y"):
+            try:
+                d = _dt.datetime.strptime(str(v)[:10], fmt)
+                return f"{_MONTHS[d.month - 1]} {d.year}"
+            except ValueError:
+                pass
+    d = _dt.date.today()
+    return f"{_MONTHS[d.month - 1]} {d.year}"
+
+
+def part_title(name: str) -> str:
+    """'PART A' -> 'PART – A'."""
+    n = (name or "").strip().upper()
+    if n.startswith("PART") and "–" not in n:
+        rest = n[4:].strip(" -")
+        return f"PART – {rest}" if rest else n
+    return n
+
+
+def nb_lines(sections: list[dict]) -> list[str]:
+    """'Answer all questions under Part-A. Each question carries 1 mark.' for every part."""
+    out = []
+    for s in sections:
+        count, attempt, marks = int(s["count"]), int(s.get("attempt") or s["count"]), int(s["marks"])
+        part = part_title(s["name"]).replace("PART – ", "Part-").replace("PART", "Part")
+        how = "Answer all questions" if attempt >= count else f"Answer any {attempt} questions"
+        out.append(f"{how} under {part}. Each question carries {marks} mark{'s' if marks != 1 else ''}.")
+    return out
+
+
+def _option_lines(q: dict) -> list[str]:
+    return [f"{'ABCDEFGH'[i]}) {opt}" for i, opt in enumerate(q.get("options") or [])]
+
+
 # =============================================================== DOCX
 def _docx_header(doc, data: dict, title_suffix: str = ""):
     for text, size, bold in ((data["college_name"].upper(), 14, True), (data["college_address"], 10, False),
@@ -81,53 +141,84 @@ def _docx_footer(doc, data: dict):
 
 
 def build_paper_docx(data: dict) -> bytes:
+    """Question paper in the college (DOTE model question paper) format."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
     doc = Document()
     sec = doc.sections[0]
-    sec.left_margin = sec.right_margin = Cm(2)
-    sec.top_margin, sec.bottom_margin = Cm(1.5), Cm(1.5)
-    doc.styles["Normal"].font.name = "Times New Roman"
+    sec.left_margin = sec.right_margin = Cm(2.2)
+    sec.top_margin, sec.bottom_margin = Cm(1.6), Cm(1.6)
+    doc.styles["Normal"].font.name = "Calibri"
     doc.styles["Normal"].font.size = Pt(11)
 
-    _docx_header(doc, data)
+    def para(text="", size=11, bold=False, italic=False, underline=False, align=None, after=2, before=0):
+        p = doc.add_paragraph()
+        if align:
+            p.alignment = align
+        p.paragraph_format.space_after, p.paragraph_format.space_before = Pt(after), Pt(before)
+        if text:
+            r = p.add_run(text)
+            r.bold, r.italic, r.underline, r.font.size = bold, italic, underline, Pt(size)
+        return p
+
+    # Register No. with an empty box (right)
+    t = doc.add_table(rows=1, cols=2)
+    t.alignment = WD_TABLE_ALIGNMENT.RIGHT
+    t.cell(0, 0).text = "Register No.:"
+    t.cell(0, 0).paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    box = t.cell(0, 1)
+    borders = OxmlElement("w:tcBorders")
+    for side in ("top", "left", "bottom", "right"):
+        e = OxmlElement(f"w:{side}")
+        e.set(qn("w:val"), "single"), e.set(qn("w:sz"), "8"), e.set(qn("w:color"), "000000")
+        borders.append(e)
+    box._tc.get_or_add_tcPr().append(borders)
+    t.cell(0, 0).width, box.width = Cm(3.2), Cm(4.5)
+    if data.get("set_label") and data.get("multi_set"):
+        para(f"Set {data['set_label']}", 9, bold=True)
+
+    C = WD_ALIGN_PARAGRAPH.CENTER
+    para(data["exam_name"], 18, align=C, after=4, before=6)
+    para(data["subject_code"], 16, align=C, after=4)
+    para(data["subject_name"].upper(), 12, align=C, after=2)
+    para(month_year(data), 11, align=C, after=8)
+    para(f"Time – {duration_words(data['duration_minutes'])}", 11, italic=True, underline=True, align=C, after=0)
+    para(f"(Maximum Marks: {data['total_marks']})", 11, italic=True, underline=True, align=C, after=10)
+
+    # N.B. numbered instructions
+    lines = nb_lines(data["sections"])
     if data.get("instructions"):
-        p = doc.add_paragraph()
-        r = p.add_run("Instructions: ")
-        r.bold = True
-        p.add_run(data["instructions"])
+        lines.append(data["instructions"])
+    nb = doc.add_table(rows=len(lines), cols=3)
+    for i, line in enumerate(lines):
+        if i == 0:
+            r = nb.cell(i, 0).paragraphs[0].add_run("N.B.")
+            r.bold = r.italic = True
+        nb.cell(i, 1).text = f"{i + 1}."
+        nb.cell(i, 2).text = line
+        for c, w in zip(nb.rows[i].cells, (Cm(1.4), Cm(0.9), Cm(14))):
+            c.width = w
+    para(after=6)
 
-    for s in data["sections"]:
-        instr, formula = section_heading(s)
-        p = doc.add_paragraph()
-        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        r = p.add_run(s["name"].upper())
-        r.bold = True
-        p = doc.add_paragraph()
-        p.add_run(f"({instr})").italic = True
-        p.add_run(f"\t\t{formula}").bold = True
-
-        table = doc.add_table(rows=1, cols=5)
-        table.style = "Table Grid"
-        hdr = table.rows[0].cells
-        for cell, label in zip(hdr, ("Q.No", "Question", "Marks", "CO", "BL")):
-            cell.text = ""
-            cell.paragraphs[0].add_run(label).bold = True
-        for q in s["questions"]:
-            row = table.add_row().cells
-            row[0].text = str(q["no"])
-            row[1].text = "\n".join(_question_lines(q))
-            row[2].text = str(q["marks"])
-            row[3].text = q.get("co_code") or "-"
-            row[4].text = (q.get("bloom_level") or "-")[:2].upper()
-        for row in table.rows:
-            for idx, width in enumerate((Cm(1.3), Cm(11.7), Cm(1.4), Cm(1.3), Cm(1.2))):
-                row.cells[idx].width = width
-        doc.add_paragraph()
-
-    p = doc.add_paragraph("* * * * *")
-    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p = doc.add_paragraph("BL - Bloom's Level: RE Remember, UN Understand, AP Apply, AN Analyze, EV Evaluate, CR Create")
-    p.runs[0].font.size = Pt(8)
-    _docx_footer(doc, data)
+    for s_ in data["sections"]:
+        para(part_title(s_["name"]), 12, bold=True, align=C, before=8, after=6)
+        for q in s_["questions"]:
+            p = para(after=2)
+            p.paragraph_format.left_indent, p.paragraph_format.first_line_indent = Cm(0.9), Cm(-0.9)
+            p.add_run(f"{q['no']}.\t{q['text']}")
+            p.paragraph_format.tab_stops.add_tab_stop(Cm(0.9))
+            for opt in _option_lines(q):
+                o = para(opt, after=1)
+                o.paragraph_format.left_indent = Cm(1.3)
+            if q.get("options"):
+                para(after=6)
+    para("------", align=C, before=8)
+    if data.get("qr_png"):  # approved paper: small QR to verify it is genuine
+        fp = doc.sections[0].footer.paragraphs[0]
+        fp.add_run().add_picture(io.BytesIO(data["qr_png"]), width=Cm(1.5))
+        r = fp.add_run("  Scan to verify this paper")
+        r.font.size = Pt(7)
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()
@@ -232,31 +323,71 @@ def _pdf_doc(buf):
 
 
 def build_paper_pdf(data: dict) -> bytes:
+    """Question paper in the college (DOTE model question paper) format."""
+    from reportlab.platypus import Table as T
+
     buf = io.BytesIO()
-    story = _pdf_header(data)
+    F, FB, FI = "Helvetica", "Helvetica-Bold", "Helvetica-Oblique"
+    st = lambda name, **kw: ParagraphStyle(name, parent=S_NORMAL, fontName=kw.pop("font", F), **kw)  # noqa: E731
+    title = st("t", fontSize=19, leading=24, alignment=TA_CENTER)
+    code = st("code", fontSize=17, leading=22, alignment=TA_CENTER)
+    center = st("cn", fontSize=11.5, leading=15, alignment=TA_CENTER)
+    timep = st("tm", font=FI, fontSize=11, leading=13, alignment=TA_CENTER)
+    part = st("pt", font=FB, fontSize=12, leading=15, alignment=TA_CENTER, spaceBefore=10, spaceAfter=6)
+    body = st("bd", fontSize=10.5, leading=14)
+    opt = st("op", fontSize=10.5, leading=14.5, leftIndent=1.35 * cm)
+
+    reg = T([[_p("Register No.:", ParagraphStyle("rg", parent=body, alignment=TA_RIGHT)), ""]],
+            colWidths=[3.2 * cm, 4.6 * cm], rowHeights=[0.8 * cm])
+    reg.setStyle(TableStyle([("BOX", (1, 0), (1, 0), 0.8, colors.black), ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
+    reg.hAlign = "RIGHT"
+    story = [reg]
+    if data.get("set_label") and data.get("multi_set"):
+        story.append(_p(f"Set {data['set_label']}", st("set", font=FB, fontSize=9)))
+    story += [Spacer(1, 6), _p(data["exam_name"], title), Spacer(1, 4), _p(data["subject_code"], code), Spacer(1, 4),
+              _p(data["subject_name"].upper(), center), _p(month_year(data), center), Spacer(1, 10),
+              Paragraph(f"<u>Time – {escape(duration_words(data['duration_minutes']))}</u>", timep),
+              Paragraph(f"<u>(Maximum Marks: {data['total_marks']})</u>", timep), Spacer(1, 14)]
+
+    lines = nb_lines(data["sections"])
     if data.get("instructions"):
-        story += [_p(f"Instructions: {data['instructions']}"), Spacer(1, 6)]
-    for s in data["sections"]:
-        instr, formula = section_heading(s)
-        story += [_p(s["name"].upper(), ParagraphStyle("sh", parent=S_CENTER_B, fontSize=11.5)),
-                  Table([[_p(f"({instr})"), _p(formula, S_RIGHT)]], colWidths=[12 * cm, 5 * cm])]
-        rows = [[_p("Q.No", S_BOLD), _p("Question", S_BOLD), _p("Marks", S_BOLD), _p("CO", S_BOLD),
-                 _p("BL", S_BOLD)]]
-        for q in s["questions"]:
-            rows.append([_p(q["no"]), _p("\n".join(_question_lines(q))), _p(q["marks"]),
-                         _p(q.get("co_code") or "-"), _p((q.get("bloom_level") or "-")[:2].upper())])
-        t = Table(rows, colWidths=[1.5 * cm, 11.0 * cm, 1.7 * cm, 1.4 * cm, 1.2 * cm], repeatRows=1)
-        t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.black),
-                               ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f1e8dc")),
-                               ("VALIGN", (0, 0), (-1, -1), "TOP")]))
-        story += [t, Spacer(1, 10)]
-    story += [_p("* * * * *", S_CENTER),
-              _p("BL - Bloom's Level: RE Remember, UN Understand, AP Apply, AN Analyze, EV Evaluate, CR Create",
-                 S_SMALL)]
+        lines.append(data["instructions"])
+    nb = T([[Paragraph("<b><i>N.B.</i></b>", body) if i == 0 else "", _p(f"{i + 1}.", body), _p(line, body)]
+            for i, line in enumerate(lines)], colWidths=[1.4 * cm, 0.9 * cm, 14.3 * cm])
+    nb.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), 2), ("TOPPADDING", (0, 0), (-1, -1), 1)]))
+    story += [nb, Spacer(1, 6)]
+
+    for s_ in data["sections"]:
+        story.append(_p(part_title(s_["name"]), part))
+        for q in s_["questions"]:
+            qt = T([[_p(f"{q['no']}.", body), _p(q["text"], body)]], colWidths=[0.95 * cm, 15.6 * cm])
+            qt.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                                    ("TOPPADDING", (0, 0), (-1, -1), 1), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
+            block = [qt] + [_p(o, opt) for o in _option_lines(q)]
+            if q.get("options"):
+                block.append(Spacer(1, 8))
+            story.append(KeepTogether(block))
+    story += [Spacer(1, 6), _p("------", center)]
     doc = _pdf_doc(buf)
-    footer = _pdf_footer_fn(data)
+    footer = _paper_footer_fn(data)
     doc.build(story, onFirstPage=footer, onLaterPages=footer)
     return buf.getvalue()
+
+
+def _paper_footer_fn(data: dict):
+    """Student copy: page number, and on approved papers a small QR code to verify the paper is genuine."""
+    def draw(canvas, doc):
+        canvas.saveState()
+        if data.get("qr_png"):
+            from reportlab.lib.utils import ImageReader
+            canvas.drawImage(ImageReader(io.BytesIO(data["qr_png"])), 2 * cm, 0.7 * cm, 1.5 * cm, 1.5 * cm)
+            canvas.setFont("Helvetica", 6.5)
+            canvas.drawString(3.7 * cm, 1.0 * cm, "Scan to verify this paper")
+        canvas.setFont("Helvetica", 8)
+        canvas.drawRightString(A4[0] - 2 * cm, 1.0 * cm, f"Page {doc.page}")
+        canvas.restoreState()
+    return draw
 
 
 def build_answer_key_pdf(data: dict) -> bytes:
