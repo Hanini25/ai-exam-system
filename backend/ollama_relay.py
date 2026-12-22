@@ -28,7 +28,7 @@ from pathlib import Path
 import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import StreamingResponse
 
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
@@ -65,10 +65,20 @@ async def relay(path: str, request: Request):
         raise HTTPException(401, "Not allowed")
     if (request.method, path) not in ALLOWED:
         raise HTTPException(404, "Not available")
-    async with httpx.AsyncClient(timeout=settings.OLLAMA_TIMEOUT_SECONDS) as client:
-        r = await client.request(request.method, f"{settings.OLLAMA_URL}/{path}", content=await request.body(),
-                                 headers={"content-type": request.headers.get("content-type", "application/json")})
-    return Response(r.content, status_code=r.status_code, media_type=r.headers.get("content-type"))
+    client = httpx.AsyncClient(timeout=settings.OLLAMA_TIMEOUT_SECONDS)
+    req = client.build_request(request.method, f"{settings.OLLAMA_URL}/{path}", content=await request.body(),
+                               headers={"content-type": request.headers.get("content-type", "application/json")})
+    r = await client.send(req, stream=True)  # pass the answer on piece by piece (streamed chat)
+
+    async def body():
+        try:
+            async for chunk in r.aiter_raw():
+                yield chunk
+        finally:
+            await r.aclose()
+            await client.aclose()
+
+    return StreamingResponse(body(), status_code=r.status_code, media_type=r.headers.get("content-type"))
 
 
 # --------------------------------------------------------------------------- tunnel + registration

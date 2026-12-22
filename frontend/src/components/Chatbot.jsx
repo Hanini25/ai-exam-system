@@ -77,17 +77,46 @@ export default function Chatbot() {
 
   async function send(message) {
     const m = (message ?? text).trim();
-    if (!m) return;
+    if (!m || busy) return;
     setText("");
+    const history = msgs.slice(1).slice(-8).map((x) => ({ role: x.from === "user" ? "user" : "assistant", text: x.text }));
     setMsgs((x) => [...x, { from: "user", text: m }]);
     setBusy(true);
+    // the bot bubble is added empty and filled while the AI writes (streamed answer)
+    const update = (patch) => setMsgs((x) => {
+      const last = x[x.length - 1];
+      return last?.streaming ? [...x.slice(0, -1), { ...last, ...patch(last) }] : x;
+    });
     try {
-      const history = msgs.slice(1).slice(-8).map((x) => ({ role: x.from === "user" ? "user" : "assistant", text: x.text }));
-      const r = await api.post("/chat", { message: m, summarise: true, history, engine }, { timeout: 150000 });
-      setMsgs((x) => [...x, { from: "bot", text: r.data.reply || r.data.summary || `${r.data.results.length} result(s)`,
-        results: r.data.results, filters: r.data.filters, engine: r.data.engine, asked: engine }]);
+      const token = localStorage.getItem("aes_token");
+      const res = await fetch("/api/chat/stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ message: m, summarise: true, history, engine }),
+      });
+      if (res.status === 401) { window.location.href = "/login"; return; }
+      if (!res.ok || !res.body) throw new Error((await res.json().catch(() => ({}))).detail || "The assistant is not available.");
+      setMsgs((x) => [...x, { from: "bot", text: "", streaming: true, asked: engine }]);
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop();
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const ev = JSON.parse(line);
+          if (ev.type === "meta") update(() => ({ results: ev.results, filters: ev.filters }));
+          else if (ev.type === "text") update((last) => ({ text: last.text + ev.t }));
+          else if (ev.type === "done") update(() => ({ engine: ev.engine, streaming: false }));
+        }
+      }
+      update((last) => ({ streaming: false, text: last.text || "Sorry, no answer came back. Please try again." }));
     } catch (e) {
-      setMsgs((x) => [...x, { from: "bot", text: errMsg(e) }]);
+      setMsgs((x) => [...x.filter((y) => !(y.streaming && !y.text)), { from: "bot", text: e.message || errMsg(e) }]);
     } finally {
       setBusy(false);
     }
@@ -147,8 +176,8 @@ export default function Chatbot() {
             <div className="engine-note small">Your Mac is offline, so Gemini will answer. Start <b>Start Exam App</b> on the Mac to use Ollama.</div>
           )}
           <div className="chat-body" ref={bodyRef}>
-            {msgs.map((m, i) => (
-              <div key={i} className={`msg ${m.from === "user" ? "msg-user" : "msg-bot"}`}>
+            {msgs.filter((m) => !(m.streaming && !m.text)).map((m, i) => (
+              <div key={i} className={`msg ${m.from === "user" ? "msg-user" : "msg-bot"} ${m.streaming ? "typing" : ""}`}>
                 {m.from === "bot" ? <Rich text={m.text} /> : <div>{m.text}</div>}
                 {m.from === "bot" && m.engine && (
                   <div className="answered-by">{m.engine === "ollama" ? "Answered by Ollama (your Mac)" : "Answered by Gemini"}
@@ -166,8 +195,9 @@ export default function Chatbot() {
                 {m.results?.length > 12 && <div className="small muted mt-s">+ {m.results.length - 12} more</div>}
               </div>
             ))}
-            {busy && <div className="msg msg-bot"><Spinner /> {engine === "ollama" && where?.ollama_online
-              ? "Thinking on your Mac… (30–90 s)" : "Thinking…"}</div>}
+            {busy && !(msgs[msgs.length - 1]?.streaming && msgs[msgs.length - 1]?.text) && (
+              <div className="msg msg-bot"><Spinner /> {engine === "ollama" && where?.ollama_online
+                ? "Thinking on your Mac…" : "Thinking…"}</div>)}
           </div>
           <div className="chat-input">
             {SpeechRec && (

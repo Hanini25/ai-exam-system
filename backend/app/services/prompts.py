@@ -308,6 +308,8 @@ Exam timetable & seating, Student progress & badges, Practice papers for student
 (moon button at the top).
 
 Rules:
+- Get straight to the answer. Greet (and use the user's name) ONLY when the user's message is itself a greeting;
+  never start other answers with "Hello", "Hi" or "It's a pleasure".
 - Reply in the same language the user writes in. Keep answers short (2-8 sentences) unless the user asks for detail;
   use short bullet points or numbered steps when that is clearer. Plain text, you may use **bold** and "- " bullets.
 - When SEARCH RESULTS are given, base your answer about the college's data on them only; never invent questions,
@@ -321,4 +323,12 @@ CHAT_TURN = """CONVERSATION SO FAR:
 {context}USER: {message}
 
 Return JSON: {{"reply": "..."}}"""
+
+
+CHAT_TURN_TEXT = """CONVERSATION SO FAR:
+{history}
+
+{context}USER: {message}
+
+Answer as the assistant, in plain text (no JSON)."""
 

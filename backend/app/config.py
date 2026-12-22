@@ -44,6 +44,8 @@ class Settings:
     OLLAMA_FALLBACK: bool = os.getenv("OLLAMA_FALLBACK", "true").lower() in ("1", "true", "yes")
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
     GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    # The AI assistant uses the fastest model (answers start in about 1 s); other features use GEMINI_MODEL.
+    GEMINI_CHAT_MODEL: str = os.getenv("GEMINI_CHAT_MODEL", "gemini-3.1-flash-lite").strip()
     # Backup models tried automatically when the main one hits its free-tier limit or is busy
     GEMINI_FALLBACK_MODELS: list = [m.strip() for m in os.getenv(
         "GEMINI_FALLBACK_MODELS", "gemini-3.5-flash,gemini-3.1-flash-lite").split(",") if m.strip()]

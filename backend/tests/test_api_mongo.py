@@ -198,6 +198,15 @@ def test_full_workflow(c):
     follow = ok(c.post("/api/chat", json={"message": "and what is a CO?", "history": [
         {"role": "user", "text": "hi"}, {"role": "assistant", "text": hi["reply"]}]}, headers=fac))
     assert follow["reply"]
+    import json as _json
+    r = c.post("/api/chat/stream", json={"message": "hi"}, headers=stu)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/x-ndjson")
+    events = [_json.loads(line) for line in r.text.splitlines() if line.strip()]
+    assert events[0]["type"] == "meta" and events[0]["intent"] == "chat" and events[-1]["type"] == "done"
+    assert "".join(e["t"] for e in events if e["type"] == "text")
+    r = c.post("/api/chat/stream", json={"message": "show questions from unit 2"}, headers=fac)
+    meta = _json.loads(r.text.splitlines()[0])
+    assert meta["intent"] == "questions" and meta["results"]
     u = ok(c.post("/api/users", json={"name": "New Faculty", "email": "nf@ptlee.edu.in", "password": "Password@1",
                                       "role": "faculty", "department_id": ce["id"]}, headers=admin), 201)
     ok(c.put(f"/api/users/{u['id']}", json={"is_active": False}, headers=admin))

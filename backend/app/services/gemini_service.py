@@ -666,9 +666,18 @@ def evaluate_answer(*, question: str, model_answer: str, marking_points: list[di
 
 
 # =========================================================================== M20
+_EXPLICIT_SEARCH = re.compile(r"\b(find|show|list|search|fetch|display|question bank|previous (year )?papers?|"
+                              r"old papers?|syllabus topics?|topics of)\b")
+
+
 def parse_search_query(message: str, subjects: list[dict], history: list[dict] | None = None) -> SearchFilters:
-    if is_mock():
-        return _mock_parse(message, subjects)
+    """Chat or search? Decided instantly on the server when it is clear; the AI is asked only for unclear
+    requests (saves one AI round trip, 2-6 s, on most messages)."""
+    local = _mock_parse(message, subjects)
+    if is_mock() or local.intent == "chat":
+        return local
+    if _EXPLICIT_SEARCH.search(message.lower()):
+        return local  # "show hard questions from unit 3", "previous papers", "syllabus topics of unit 2" ...
     recent = "\n".join(f"{'USER' if h.get('role') == 'user' else 'ASSISTANT'}: {str(h.get('text', ''))[:300]}"
                        for h in (history or [])[-4:]) or "(none)"
     prompt = prompts.PARSE_SEARCH.format(
@@ -708,6 +717,16 @@ def chat_reply(message: str, history: list[dict], result_lines: list[str] | None
     first = (name or "").split(" ")[0] or "there"
     if is_mock():
         return _mock_chat(message, result_lines, first)
+    system, prompt = _chat_prompt(message, history, result_lines, role, name, prompts.CHAT_TURN)
+    try:
+        out: ChatReply = _call_json(prompt, ChatReply, temperature=0.6, system=system, budget=40)
+        return out.reply.strip() or _mock_chat(message, result_lines, first)
+    except AIServiceError as exc:
+        return f"Sorry, I could not reach the AI right now. {exc}"
+
+
+def _chat_prompt(message: str, history: list[dict], result_lines: list[str] | None, role: str, name: str,
+                 template: str) -> tuple[str, str]:
     hist = "\n".join(f"{'USER' if h.get('role') == 'user' else 'ASSISTANT'}: {str(h.get('text', ''))[:600]}"
                      for h in (history or [])[-8:]) or "(new conversation)"
     context = ""
@@ -716,12 +735,103 @@ def chat_reply(message: str, history: list[dict], result_lines: list[str] | None
                    + ("\n".join(f"- {r[:300]}" for r in result_lines[:15]) or "(none)") + "\n\n")
     system = prompts.CHAT_SYSTEM.format(role=role, name=name or "user",
                                         role_rule=ROLE_RULES.get(role, ROLE_RULES["student"]))
+    return system, template.format(history=hist, context=context, message=message[:2000])
+
+
+def _ollama_stream(system: str, prompt: str):
+    """Yields the local model's answer piece by piece (this computer, or the user's Mac via the relay)."""
+    import httpx
+    base, headers, model, timeout = _ollama_target()
+    body = {"model": model, "stream": True, "keep_alive": "30m", "options": {"temperature": 0.6, "num_ctx": 8192},
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
     try:
-        out: ChatReply = _call_json(prompts.CHAT_TURN.format(history=hist, context=context, message=message[:2000]),
-                                    ChatReply, temperature=0.6, system=system, budget=40)
-        return out.reply.strip() or _mock_chat(message, result_lines, first)
+        with httpx.stream("POST", f"{base}/api/chat", json=body, headers=headers, timeout=timeout) as r:
+            if r.status_code >= 400:
+                raise AIServiceError(f"Ollama could not answer (HTTP {r.status_code}).")
+            for line in r.iter_lines():
+                if not line.strip():
+                    continue
+                part = json.loads(line)
+                if part.get("message", {}).get("content"):
+                    yield part["message"]["content"]
+                if part.get("done"):
+                    return
+    except httpx.HTTPError as exc:
+        raise AIServiceError(f"Ollama could not be reached ({type(exc).__name__}).") from exc
+
+
+def chat_stream(message: str, history: list[dict], result_lines: list[str] | None, role: str, name: str,
+                engine: str | None = None, info: dict | None = None):
+    """Like chat_reply, but yields the answer piece by piece so the app can show it while it is written.
+    `engine` = "gemini" / "ollama" (the assistant switch) or None for the app's setting. info["engine"] tells
+    which engine really answered. Ollama falls back to Gemini when it cannot be reached, and back again."""
+    info = info if info is not None else {}
+    mode = engine if engine in ("gemini", "ollama") else settings.AI_MODE
+    first = (name or "").split(" ")[0] or "there"
+    if mode == "mock":
+        yield _mock_chat(message, result_lines, first)
+        return
+    system, prompt = _chat_prompt(message, history, result_lines, role, name, prompts.CHAT_TURN_TEXT)
+    if mode == "ollama":
+        got = False
+        try:
+            for piece in _ollama_stream(system, prompt):
+                got = True
+                yield piece
+            if got:
+                info["engine"] = "ollama"
+                return
+        except (AIServiceError, ValueError) as exc:
+            if got:
+                return  # part of the answer is already on screen
+            log.info("Ollama could not answer the chat (%s) - using Gemini", str(exc)[:120])
+            if not settings.GEMINI_API_KEY:
+                yield f"Sorry, the local AI is not available right now. {exc}"
+                return
+    try:
+        from google.genai import types
+        client = _get_client()
     except AIServiceError as exc:
-        return f"Sorry, I could not reach the AI right now. {exc}"
+        yield f"Sorry, I could not reach the AI right now. {exc}"
+        return
+    models = list(dict.fromkeys([settings.GEMINI_CHAT_MODEL, settings.GEMINI_MODEL, *settings.GEMINI_FALLBACK_MODELS]))
+    last = None
+    for model in models:
+        got = False
+        try:
+            for chunk in client.models.generate_content_stream(
+                    model=model, contents=prompt,
+                    # 20 s per model: a model that hangs on the free tier must not block the chat
+                    config=types.GenerateContentConfig(system_instruction=system, temperature=0.6,
+                                                       http_options=types.HttpOptions(timeout=20000))):
+                text = getattr(chunk, "text", None) or ""
+                if text:
+                    got = True
+                    yield text
+            if got:
+                info["engine"] = "gemini"
+                return
+        except Exception as exc:  # noqa: BLE001 (quota, busy, network: try the next model)
+            if got:
+                return
+            last = str(exc)
+            log.warning("Gemini stream %s failed: %s", model, last[:200])
+            if "API key" in last or "PERMISSION_DENIED" in last:
+                yield "Sorry, Gemini rejected the API key. Please check GEMINI_API_KEY."
+                return
+    if mode != "ollama" and _ollama_available():  # Gemini busy: the local model, if it runs here
+        try:
+            got = False
+            for piece in _ollama_stream(system, prompt):
+                got = True
+                yield piece
+            if got:
+                info["engine"] = "ollama"
+                return
+        except (AIServiceError, ValueError):
+            pass
+    yield ("Sorry, the AI is busy or today's free limit is used up. Please try again in a minute."
+           if last and _is_limit_or_busy(last) else "Sorry, I could not reach the AI right now. Please try again.")
 
 
 def _mock_chat(message: str, result_lines: list[str] | None, first: str) -> str:
@@ -929,8 +1039,8 @@ def _mock_evaluate(marking_points: list[dict], answer: str) -> EvaluationOut:
                          feedback="Offline estimate only. Faculty must verify.")
 
 
-_SEARCH_WORDS = re.compile(r"\b(find|show|list|search|get|give me|question bank|questions?|papers?|syllabus|topics?|"
-                           r"unit\s*\d|co\s*\d|mcq|marks?)\b")
+_SEARCH_WORDS = re.compile(r"\b(find|show|list|search|fetch|display|question bank|questions|papers?|syllabus|topics|"
+                           r"unit\s*\d|co\s*\d|mcqs?)\b")
 
 
 def _mock_parse(message: str, subjects: list[dict]) -> SearchFilters:
